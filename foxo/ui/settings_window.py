@@ -684,6 +684,7 @@ class _TestTranslationThread(QThread):
 
     def __init__(self, text, provider, parent=None):
         super().__init__(parent)
+        self._src = config.get('src_lang', 'ja')
         self._text = text
         self._provider = provider
         self._cancel_event = threading.Event()
@@ -703,7 +704,7 @@ class _TestTranslationThread(QThread):
                 api_key = (ai_cfg.get('api_key', '') or '').strip()
                 base_url = (ai_cfg.get('base_url', '') or '').strip()
                 model = (ai_cfg.get('model', '') or '').strip()
-                sys_prompt = build_ai_system_prompt('ja', 'zh-CN', is_batch=True)
+                sys_prompt = build_ai_system_prompt(self._src, 'zh-CN', is_batch=True)
                 metrics_out = {}
                 stream_buf = []
 
@@ -718,7 +719,7 @@ class _TestTranslationThread(QThread):
                     self.partial.emit(''.join(stream_buf))
 
                 out, err = translate_ai_chunk(
-                    [(0, self._text)], sys_prompt, 'ja', 'zh-CN',
+                    [(0, self._text)], sys_prompt, self._src, 'zh-CN',
                     api_key=api_key, base_url=base_url, model=model,
                     metrics_out=metrics_out,
                     cancel_event=self._cancel_event,
@@ -786,9 +787,9 @@ class _TestTranslationThread(QThread):
 
             from foxo.translation import translate_mymemory, estimate_token_count
             if self._provider == 'mymemory':
-                res = translate_mymemory(self._text, 'ja', 'zh-CN')
+                res = translate_mymemory(self._text, self._src, 'zh-CN')
             else:
-                res = translate_one(self._text, 'ja', 'zh-CN', self._provider)
+                res = translate_one(self._text, self._src, 'zh-CN', self._provider)
             dt_ms = int(round((time.perf_counter() - t0) * 1000))
             if self._cancel_event.is_set():
                 self.completed.emit({
@@ -852,7 +853,7 @@ class _TranslationTestDialog(QDialog):
     def __init__(self, parent=None, provider='ai', text=None, retiring_threads=None):
         super().__init__(parent)
         self._provider = provider or 'ai'
-        self._text = text or self.DEFAULT_TEST_TEXT
+        self._text = text or ('공격력이 15% 증가합니다.' if config['src_lang'] == 'ko' else self.DEFAULT_TEST_TEXT)
         self._retiring_threads = retiring_threads if retiring_threads is not None else set()
         self._thread = None
         self._drag_pos = None
@@ -1005,7 +1006,7 @@ class _TranslationTestDialog(QDialog):
         p_lay.setContentsMargins(14, 12, 14, 12)
         p_lay.setSpacing(6)
 
-        src_hdr = QLabel(tr('原文 (日语)'))
+        src_hdr = QLabel(tr('原文 (韩语)' if config['src_lang'] == 'ko' else '原文 (日语)'))
         src_hdr.setFont(ui_font(9.0, QFont.Bold))
         src_hdr.setStyleSheet('color: #78716C; background: transparent; border: none;')
         p_lay.addWidget(src_hdr)
@@ -4297,7 +4298,7 @@ class SettingsWindow(QWidget):
                 try:
                     from foxo.worker import _should_use_winrt, _get_ocr, _ocr_kwargs
                     src_lang = config.get('src_lang', 'ja')
-                    if _should_use_winrt(src_lang):
+                    if src_lang == 'ko' or _should_use_winrt(src_lang):
                         # WinRT 原生 OCR 无需重型 ONNX 预热
                         return
                     import numpy as np
@@ -4398,7 +4399,7 @@ class SettingsWindow(QWidget):
         app_name.setStyleSheet('color: #0F172A; letter-spacing: 0.5px;')
         title_col.addWidget(app_name)
 
-        tagline = QLabel('日语游戏实时原地翻译（日 → 中）')
+        tagline = QLabel('游戏实时原地翻译（日 / 韩 → 简中）')
         tagline.setFont(ui_font(10.0, QFont.Medium))
         tagline.setStyleSheet('color: #78716C;')
         title_col.addWidget(tagline)
@@ -4443,7 +4444,7 @@ class SettingsWindow(QWidget):
         sub_row.addStretch()
         cl.addLayout(sub_row)
 
-        # ========== 固定翻译方向条（专注日语 → 简体中文） ==========
+        # ========== 源语言选择 ==========
         lang_bar = QFrame()
         lang_bar.setObjectName('langBar')
         lang_bar.setStyleSheet('''
@@ -4457,9 +4458,12 @@ class SettingsWindow(QWidget):
         lang_row.setContentsMargins(14, 8, 14, 8)
         lang_row.setSpacing(10)
 
-        lbl_ja = QLabel('日语  JA')
-        lbl_ja.setFont(ui_font(11.0, QFont.Bold))
-        lbl_ja.setStyleSheet('color: #0F172A; background: transparent;')
+        self.source_combo = QComboBox()
+        self.source_combo.addItem('日语  JA', 'ja')
+        self.source_combo.addItem('韩语  KO', 'ko')
+        self.source_combo.setToolTip('韩语使用 Windows 韩语 OCR，跳过日服词库。')
+        self.source_combo.setCurrentIndex(self.source_combo.findData(config['src_lang']))
+        self.source_combo.currentIndexChanged.connect(self._change_source)
 
         arrow = QLabel('→')
         arrow.setFont(ui_font(12.0, QFont.Bold))
@@ -4471,7 +4475,7 @@ class SettingsWindow(QWidget):
         lbl_zh.setStyleSheet('color: #0F172A; background: transparent;')
 
         lang_row.addStretch()
-        lang_row.addWidget(lbl_ja)
+        lang_row.addWidget(self.source_combo)
         lang_row.addWidget(arrow)
         lang_row.addWidget(lbl_zh)
         lang_row.addStretch()
@@ -5057,8 +5061,11 @@ class SettingsWindow(QWidget):
             self._abort_active_worker()
         self.dispatch_worker(force_refresh=True)
 
+    def _change_source(self):
+        config['src_lang'] = self.source_combo.currentData()
+        save_config(config)
+
     def toggle_translation(self):
-        config['src_lang'] = 'ja'
         config['dest_lang'] = 'zh-CN'
         config['translation_source'] = self.settings_panel.current_provider
         save_config(config)
@@ -5079,6 +5086,13 @@ class SettingsWindow(QWidget):
             self.start_translation()
 
     def start_translation(self):
+        if config['src_lang'] == 'ko':
+            from foxo.ocr_winrt import is_available, has_language
+            if not is_available() or not has_language('ko'):
+                _show_message_box(self, QMessageBox.Warning, '韩语 OCR 不可用',
+                                  '请检查 WinRT Python 依赖，并在 Windows 语言功能中安装韩语 OCR，然后重启 Foxo。')
+                return
+        self.source_combo.setEnabled(False)
         if hasattr(self, 'settings_panel') and self.settings_panel.current_provider == 'ai':
             ai_cfg = config.get('ai') or {}
             warmup_ai_connection(ai_cfg.get('base_url', ''), ai_cfg.get('api_key', ''))
@@ -5142,6 +5156,7 @@ class SettingsWindow(QWidget):
             w.deleteLater()
 
     def stop_translation(self):
+        self.source_combo.setEnabled(True)
         self.running = False
         self.btn_toggle.setText(tr('开始翻译'))
         self.btn_toggle.set_variant('primary', animate=True)
@@ -5172,7 +5187,7 @@ class SettingsWindow(QWidget):
         self._recheck_pending = False
         provider = self.settings_panel.current_provider
         worker = TranslationWorker(
-            'ja', 'zh-CN', mode=self.mode,
+            config['src_lang'], 'zh-CN', mode=self.mode,
             target_hwnd=self.target_hwnd,
             region=self.region, provider=provider,
             force_refresh=force_refresh,

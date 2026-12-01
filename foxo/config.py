@@ -218,7 +218,8 @@ def load_config():
                 merged.pop('preset', None)
                 merged['first_run_completed'] = True
                 merged['language'] = 'zh'
-                merged['src_lang'] = 'ja'
+                if merged.get('src_lang') not in ('ja', 'ko'):
+                    merged['src_lang'] = 'ja'
                 merged['dest_lang'] = 'zh-CN'
                 if merged.get('settings_mode') not in ('simple', 'pro'):
                     merged['settings_mode'] = 'simple'

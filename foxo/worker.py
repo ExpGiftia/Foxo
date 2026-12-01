@@ -580,7 +580,7 @@ def _clean_ocr_text(text, src_lang='ja'):
     s = str(text).strip()
     if not s:
         return ''
-    if lookup_glossary_exact(s) is not None:
+    if lookup_glossary_exact(s, src=src_lang) is not None:
         return s
     if src_lang in ('ja', 'auto'):
         s = _re_lead_icon_punct.sub('', s).strip()
@@ -768,7 +768,7 @@ def _should_translate(text, src_lang, dest_lang):
     # 日文/中文/韩文单字在游戏 UI 中有时也是独立标签，默认仍要求 >= 2 字符减少误识，
     # 但命中术语词典时允许单字直接翻译
     if total < 2:
-        return lookup_glossary_exact(stripped) is not None
+        return lookup_glossary_exact(stripped, src=src_lang) is not None
 
     if src_lang == 'auto':
         # 自动模式：包含假名/韩文/英文则翻译；纯汉字时仅当目标非中文才翻译
@@ -783,7 +783,7 @@ def _should_translate(text, src_lang, dest_lang):
     if src_lang == 'ja' and dest_lang == 'zh-CN':
         if _is_copyright_or_english_footer(stripped):
             return False
-        if lookup_glossary_exact(stripped) is not None:
+        if lookup_glossary_exact(stripped, src=src_lang) is not None:
             return True
         if _is_ocr_noise_garbage(stripped):
             return False
@@ -1073,6 +1073,8 @@ def _get_ocr():
 def _should_use_winrt(src_lang):
     """根据配置与系统可用性决定是否使用 Windows 原生 WinRT OCR"""
     engine_pref = config.get('ocr_engine', 'auto')
+    if src_lang == 'ko':
+        return bool(_HAS_WINRT_OCR and _winrt_ocr.has_language('ko'))
     if engine_pref == 'rapidocr':
         return False
     if engine_pref == 'auto':
@@ -1277,6 +1279,9 @@ def _run_ocr_on_image(img, src_lang, mode, use_multi_scale=False):
         winrt_res = _run_winrt_with_tiling(prep_img, src_lang)
         if winrt_res is not None:
             return winrt_res, w_scale
+
+    if src_lang == 'ko':
+        raise RuntimeError('韩语 WinRT OCR 失败，请检查 Windows 韩语 OCR 语言功能。')
 
     # RapidOCR（支持 DirectML 显卡加速与日文专用轻量模型）
     ocr_model = _get_ocr()
@@ -1788,7 +1793,7 @@ class TranslationWorker(QThread):
                 ys = [p[1] for box in all_boxes for p in box]
                 merged_box = [[min(xs), min(ys)], [max(xs), min(ys)],
                               [max(xs), max(ys)], [min(xs), max(ys)]]
-                sep = '' if self.src_lang in ('ja', 'zh-CN', 'ko') else ' '
+                sep = '' if self.src_lang in ('ja', 'zh-CN') else ' '
                 merged_text = sep.join(all_texts)
                 line_hs = [
                     max(1.0, float(max(p[1] for p in b) - min(p[1] for p in b)))
@@ -1981,7 +1986,7 @@ class TranslationWorker(QThread):
             # 5.0 术语词典精确命中（0ms，0 费用）
             for i, t in enumerate(texts_only):
                 if resolved[i] is None:
-                    exact = lookup_glossary_exact(t)
+                    exact = lookup_glossary_exact(t, src=self.src_lang)
                     if exact is not None:
                         resolved[i] = exact
 

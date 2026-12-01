@@ -119,12 +119,15 @@ LANG_NAME_MAP = {
 # ============================================================
 
 
-def lookup_glossary_exact(text, glossary=None):
+def lookup_glossary_exact(text, glossary=None, *, src='ja'):
     """查询游戏词库包（专有名词 + 技能/装备数值模板与模糊直替）及通用术语词典
 
     命中即 0ms 返回官方译文，0 API 消耗。
     """
     if not text:
+        return None
+
+    if src == 'ko' and glossary is None:
         return None
 
     # 1. 优先查当前激活的游戏专属词库包（含短术语 + 长文本技能/装备描述直替）
@@ -199,7 +202,7 @@ def build_ai_system_prompt(src='ja', dest='zh-CN', is_batch=False, glossary=None
         lines.append('4. Output ONLY the translated text without quotes, notes, or explanations.')
 
     use_glossary = config.get('ai_use_glossary', True)
-    items = _get_merged_glossary(glossary, max_items=200) if use_glossary else []
+    items = _get_merged_glossary(glossary, max_items=200) if use_glossary and (src != 'ko' or glossary is not None) else []
     if items:
         glossary_lines = [f'- {k} => {v}' for k, v in items if k and v]
         if glossary_lines:
@@ -371,7 +374,7 @@ def is_valid_email(email):
 def translate_mymemory(text, src='en', dest='zh-CN', email=None):
     """MyMemory 免费翻译（匿名 5,000 字符/天；附带有效邮箱 de 参数可升至 50,000 字符/天）"""
     src_code = 'ja' if src == 'auto' else LANG_MAP.get(src, src)
-    dest_code = LANG_MAP.get(dest, dest)
+    dest_code = dest if src == 'ko' and dest == 'zh-CN' else LANG_MAP.get(dest, dest)
     url = 'https://api.mymemory.translated.net/get'
     params = {'q': text, 'langpair': f'{src_code}|{dest_code}'}
 
@@ -558,7 +561,7 @@ def translate_ai(text, src='ja', dest='zh-CN', api_key='', base_url='', model=''
     if not api_key and not is_local:
         return None
 
-    exact = lookup_glossary_exact(text)
+    exact = lookup_glossary_exact(text, src=src)
     if exact is not None:
         return exact
 
@@ -1296,7 +1299,7 @@ def translate_one(text, src='ja', dest='zh-CN', provider=None):
     if not text or not text.strip():
         return text
 
-    exact = lookup_glossary_exact(text)
+    exact = lookup_glossary_exact(text, src=src)
     if exact is not None:
         return exact
 

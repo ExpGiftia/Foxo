@@ -175,7 +175,7 @@ def _trim_leading_icon_words(words):
     return cur
 
 
-async def _recognize_async(engine, rgba_bytes, width, height):
+async def _recognize_async(engine, rgba_bytes, width, height, lang):
     writer = _DataWriter()
     writer.write_bytes(rgba_bytes)
     ibuffer = writer.detach_buffer()
@@ -196,8 +196,11 @@ async def _recognize_async(engine, rgba_bytes, width, height):
                 results.append(([[0, 0], [width, 0], [width, height], [0, height]], text, 0.95))
             continue
 
-        words = _trim_leading_icon_words(words)
-        text = _join_ocr_words(words)
+        if lang == 'ko':
+            text = line.text.strip()
+        else:
+            words = _trim_leading_icon_words(words)
+            text = _join_ocr_words(words)
         if not text:
             continue
 
@@ -225,11 +228,11 @@ def _recognize_on_dedicated_thread(rgba_bytes, width, height, lang):
     if engine is None:
         return None
     try:
-        return asyncio.run(_recognize_async(engine, rgba_bytes, width, height))
+        return asyncio.run(_recognize_async(engine, rgba_bytes, width, height, lang))
     except RuntimeError:
         loop = asyncio.new_event_loop()
         try:
-            return loop.run_until_complete(_recognize_async(engine, rgba_bytes, width, height))
+            return loop.run_until_complete(_recognize_async(engine, rgba_bytes, width, height, lang))
         finally:
             loop.close()
 

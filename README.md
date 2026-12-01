@@ -270,3 +270,11 @@ pyinstaller foxo.spec --clean --noconfirm
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
 </div>
+
+## 韩服测试分支
+
+在主窗口选择「韩语 KO → 简体中文」，再选「应用窗口翻译」并绑定游戏窗口。停止翻译后可以切回日语。默认源语言仍为日语。韩语模式使用 Windows WinRT OCR，保留日服词库设置并跳过日服和通用日语词条。内存和 SQLite 翻译缓存都按语言对区分。
+
+韩语需要 WinRT Python 依赖和 Windows 韩语 OCR 可选功能。若缺少识别器，可在管理员 PowerShell 运行 `Add-WindowsCapability -Online -Name 'Language.OCR~~~ko-KR~0.0.1.0'`，安装后重启 Foxo。本分支的 RapidOCR 配置没有韩文专用识别模型。OCR 在本机进行，联网翻译服务接收识别文字和语言对。MyMemory 还会收到用户配置的可选邮箱。
+
+合成菜单位于 `tests/fixtures/korean-menu.png`。运行 `python -m unittest tests.test_korean_menu -v` 可验证缺包处理、词库隔离及安装识别器后的菜单识别。开发机缺少韩语 OCR，已测试缺包路径，并使用人工抄录的菜单文字测试 MyMemory。短按钮译文可能不准确。韩服实机窗口绑定、覆盖对齐、点击穿透和延迟尚待验证。
