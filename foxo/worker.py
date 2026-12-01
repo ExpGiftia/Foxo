@@ -1210,7 +1210,19 @@ def _run_winrt_with_tiling(prep_img, src_lang):
         return None
     h, w = prep_img.shape[:2]
     if w < 1200 or h < 680:
-        return _winrt_ocr.recognize(prep_img, lang=src_lang)
+        rows = _winrt_ocr.recognize(prep_img, lang=src_lang)
+        if src_lang == 'ko' and rows:
+            # WinRT can skip a short heading above otherwise readable menu rows.
+            first_box = min((row[0] for row in rows), key=lambda box: min(y for _, y in box))
+            top = int(min(y for _, y in first_box))
+            line_height = max(y for _, y in first_box) - top
+            if top >= max(24, 2 * line_height):
+                strip = prep_img[:top]
+                if np.any(strip != strip[0, 0]):
+                    headings = _winrt_ocr.recognize(strip, lang=src_lang)
+                    if headings:
+                        rows = headings + rows
+        return rows
 
     def _collect_tiles(tile_specs):
         tagged = []

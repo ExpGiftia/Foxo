@@ -277,4 +277,4 @@ pyinstaller foxo.spec --clean --noconfirm
 
 韩语需要 WinRT Python 依赖和 Windows 韩语 OCR 可选功能。若缺少识别器，可在管理员 PowerShell 运行 `Add-WindowsCapability -Online -Name 'Language.OCR~~~ko-KR~0.0.1.0'`，安装后重启 Foxo。本分支的 RapidOCR 配置没有韩文专用识别模型。OCR 在本机进行，联网翻译服务接收识别文字和语言对。MyMemory 还会收到用户配置的可选邮箱。
 
-合成菜单位于 `tests/fixtures/korean-menu.png`。运行 `python -m unittest tests.test_korean_menu -v` 可验证缺包处理、词库隔离及安装识别器后的菜单识别。开发机缺少韩语 OCR，已测试缺包路径，并使用人工抄录的菜单文字测试 MyMemory。短按钮译文可能不准确。韩服实机窗口绑定、覆盖对齐、点击穿透和延迟尚待验证。
+合成菜单位于 `tests/fixtures/korean-menu.png`。运行 `python -m unittest tests.test_korean_menu -v` 可验证缺包处理、词库隔离及安装识别器后的菜单识别。已在安装韩语 OCR 的 Windows 上从该图识别出「설정」「확인」「보상 120개」，并将识别结果交给 MyMemory。三条文字均有返回，奖励数量保留；短按钮译文仍可能不准确。韩服实机窗口绑定、覆盖对齐、点击穿透和延迟尚待验证。
