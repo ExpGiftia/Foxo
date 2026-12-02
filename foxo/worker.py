@@ -1406,12 +1406,13 @@ class TranslationWorker(QThread):
 
     def __init__(self, src_lang, dest_lang, mode='fullscreen',
                  target_hwnd=None, region=None, provider=None,
-                 force_refresh=False, initial_frame=None, parent=None):
+                 force_refresh=False, initial_frame=None, parent=None, *, target_pid=None):
         super().__init__(parent)
         self.src_lang = src_lang
         self.dest_lang = dest_lang
         self.mode = mode
         self.target_hwnd = target_hwnd
+        self.target_pid = target_pid
         self.region = region
         self.provider = provider
         self.force_refresh = force_refresh
@@ -1481,8 +1482,8 @@ class TranslationWorker(QThread):
 
     def _grab_check_frame(self, use_dxgi):
         """在后台线程快速抓取一帧，用于 AI 翻译期间检测画面切换、滚动或窗口关闭"""
-        if self.mode == 'window' and self.target_hwnd:
-            if not is_window_valid(self.target_hwnd):
+        if self.mode == 'window':
+            if not is_window_valid(self.target_hwnd, self.target_pid):
                 return 'window_closed', None
             x, y, w, h = get_window_rect(self.target_hwnd)
             if w <= 0 or h <= 0:
@@ -1539,12 +1540,16 @@ class TranslationWorker(QThread):
         try:
             # === 0. DXGI 预热 ===
             use_dxgi = _HAS_DXGI and config.get('capture_engine', 'dxgi') == 'dxgi'
-            if use_dxgi and not (self.mode == 'fullscreen' and self.initial_frame is not None and not self.force_refresh):
-                _dxgi_warmup()
+            if use_dxgi:
+                if self.mode == 'window':
+                    if is_window_valid(self.target_hwnd, self.target_pid):
+                        _dxgi_warmup()
+                elif self.mode != 'fullscreen' or self.initial_frame is None or self.force_refresh:
+                    _dxgi_warmup()
 
             # === 1. 截图 ===
-            if self.mode == 'window' and self.target_hwnd:
-                if not is_window_valid(self.target_hwnd):
+            if self.mode == 'window':
+                if not is_window_valid(self.target_hwnd, self.target_pid):
                     self._clear_overlay_and_state('目标窗口已最小化或关闭，等待恢复...')
                     return
                 x, y, w, h = get_window_rect(self.target_hwnd)

@@ -71,12 +71,22 @@ def enum_visible_windows():
     return windows
 
 
-def is_window_valid(hwnd):
+def get_window_process_id(hwnd):
+    """窗口关闭时返回 0；最小化窗口仍保留所属进程。"""
+    pid = wintypes.DWORD()
+    if hwnd:
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return pid.value
+
+
+def is_window_valid(hwnd, expected_pid=None):
     """检查目标窗口是否仍存在且未最小化"""
     if not hwnd:
         return False
     try:
         if not user32.IsWindow(hwnd):
+            return False
+        if expected_pid is not None and get_window_process_id(hwnd) != expected_pid:
             return False
         if user32.IsIconic(hwnd):
             return False

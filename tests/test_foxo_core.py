@@ -568,6 +568,53 @@ class TestOverlayScrollFollowAndCleanup(unittest.TestCase):
         self.assertEqual(events, [('batch_start', 0), ('batch_done',)])
 
 
+    def test_missing_window_never_captures_fullscreen(self):
+        from unittest.mock import patch
+        from foxo import worker as worker_mod
+        from foxo.config import config
+
+        worker = worker_mod.TranslationWorker('ja', 'zh-CN', mode='window')
+        with patch.dict(config, {'capture_engine': 'dxgi'}), \
+             patch.object(worker_mod, '_HAS_DXGI', True), \
+             patch.object(worker_mod, '_dxgi_warmup') as warmup, \
+             patch.object(worker, '_safe_capture_fullscreen') as capture:
+            self.assertEqual(worker._grab_check_frame(False), ('window_closed', None))
+            worker.run()
+            capture.assert_not_called()
+            warmup.assert_not_called()
+
+    def test_closed_or_reused_window_requires_rebinding(self):
+        from unittest.mock import Mock, patch
+        from foxo.ui import settings_window as ui
+
+        for owner_pid in (0, 222):
+            with self.subTest(owner_pid=owner_pid):
+                window = Mock(running=True, mode='window', target_hwnd=123, target_pid=111)
+                window._has_bound_window = lambda: ui.SettingsWindow._has_bound_window(window)
+                with patch.object(ui, 'get_window_process_id', return_value=owner_pid):
+                    ui.SettingsWindow.check_and_dispatch(window)
+                self.assertIsNone(window.target_hwnd)
+                self.assertIsNone(window.target_pid)
+                window.stop_translation.assert_called_once()
+                window.dispatch_worker.assert_not_called()
+
+    def test_minimized_window_keeps_its_binding(self):
+        from unittest.mock import Mock, patch
+        from foxo.ui import settings_window as ui
+
+        window = Mock(running=True, mode='window', target_hwnd=123, target_pid=111, worker=None)
+        window.overlay.is_user_hidden.return_value = False
+        window._has_bound_window = lambda: ui.SettingsWindow._has_bound_window(window)
+        with patch.object(ui, 'get_window_process_id', return_value=111), \
+             patch.object(ui, 'is_window_valid', return_value=False), \
+             patch.object(ui, 'reset_dedup_state'):
+            ui.SettingsWindow.check_and_dispatch(window)
+        self.assertEqual((window.target_hwnd, window.target_pid), (123, 111))
+        window.overlay.clear_labels.assert_called_once()
+        window.stop_translation.assert_not_called()
+        window.dispatch_worker.assert_not_called()
+
+
 class TestCrashResilience(unittest.TestCase):
     def test_dxgi_com_error_falls_back_to_none_without_crashing(self):
         """DXGI 截图抛出异常（如桌面锁屏/UAC 权限拒绝）时必须安全回退返回 None 并进入冷却期"""
@@ -1023,7 +1070,8 @@ class TestPresetDifferentiation(unittest.TestCase):
             w1.result_ready.connect(lambda b, t, s: emitted1.append(t))
             w1.recheck_needed.connect(lambda: recheck1.append(True))
 
-            with patch.object(worker_mod, '_HAS_DXGI', False), \
+            with patch.dict(config, {'ai': {'base_url': 'http://localhost', 'model': 'test'}}), \
+                 patch.object(worker_mod, '_HAS_DXGI', False), \
                  patch.object(worker_mod, '_HAS_CACHE', False), \
                  patch.object(worker_mod, '_should_use_winrt', return_value=True), \
                  patch.object(worker_mod._winrt_ocr, 'recognize', side_effect=_fake_winrt), \
@@ -1283,7 +1331,8 @@ class TestSubtitleStabilitySharpOverlayAndTTFT(unittest.TestCase):
             frame_ocr = [([[100, 220], [500, 220], [500, 250], [100, 250]], 'ま。アタシもびっくりしたよ！', 0.95)]
 
             w1 = worker_mod.TranslationWorker('ja', 'zh-CN', mode='fullscreen', provider='ai', initial_frame=frame)
-            with patch.object(worker_mod, '_HAS_DXGI', False), \
+            with patch.dict(config, {'ai': {'base_url': 'http://localhost', 'model': 'test'}}), \
+                 patch.object(worker_mod, '_HAS_DXGI', False), \
                  patch.object(worker_mod, '_run_ocr_on_image', return_value=(frame_ocr, 1.0)), \
                  patch('foxo.translation.translate_ai_chunk', return_value=({0: '嘛，我也吓了一跳！'}, '')):
                 w1.run()
@@ -2354,6 +2403,7 @@ class TestDirectMlJapaneseOcrAndBoundedAiConcurrency(unittest.TestCase):
                  patch.object(worker_mod, '_HAS_CACHE', False), \
                  patch.object(worker_mod, '_should_use_winrt', return_value=True), \
                  patch.object(worker_mod, '_run_ocr_on_image', return_value=(ocr_res, 1.0)), \
+                 patch.object(w, '_grab_check_frame', return_value=('ok', frame)), \
                  patch('foxo.translation.translate_ai_chunk', side_effect=_fake_chunk):
                 w.run()
 

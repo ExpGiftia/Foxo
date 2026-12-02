@@ -145,6 +145,8 @@ _TRANSLATIONS = {
     '一句话模式': {'en': 'Single sentence'},
     '框内所有文本合并为一句翻译': {'en': 'Merge all text in region into one sentence'},
     '重新选框': {'en': 'Reselect region'},
+    '目标窗口已关闭，请重新选择窗口': {'en': 'Target window closed. Select a window again.'},
+    '请选择要翻译的窗口': {'en': 'Select a window to translate.'},
     '重新选择窗口': {'en': 'Reselect window'},
     '▶  开始翻译': {'en': '▶  Start Translation'},
     '⏹  停止翻译': {'en': '⏹  Stop Translation'},

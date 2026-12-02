@@ -43,7 +43,7 @@ from foxo.translation import (
 )
 from foxo.capture import (
     enum_visible_windows, capture_fullscreen, capture_region,
-    get_window_rect, is_window_valid, frame_hash, frame_hash_distance,
+    get_window_rect, get_window_process_id, is_window_valid, frame_hash, frame_hash_distance,
     frame_hash_local_distance,
 )
 from foxo.logo import load_logo_icon, load_logo_icon_tight
@@ -4247,6 +4247,7 @@ class SettingsWindow(QWidget):
         self._last_error_toast = ('', 0.0)
         self._drag_pos = None
         self.target_hwnd = None
+        self.target_pid = None
         self.region = None
         self.region_selector = None
         self.mode = 'fullscreen'
@@ -4792,7 +4793,7 @@ class SettingsWindow(QWidget):
             if not self.region:
                 self.pick_region()
         # 应用窗口翻译：未选过时立即弹出
-        elif mode_key == 'window' and not self.target_hwnd:
+        elif mode_key == 'window' and not self._has_bound_window():
             self.pick_window()
 
     def pick_region(self):
@@ -4808,9 +4809,12 @@ class SettingsWindow(QWidget):
         self.raise_()
         self.status_label.setText(tr('已选区域: {w}×{h}  点击「开始翻译」', w=w, h=h))
 
+    def _has_bound_window(self):
+        return bool(self.target_pid and get_window_process_id(self.target_hwnd) == self.target_pid)
+
     def pick_window(self):
         from PySide6.QtWidgets import QListWidget, QListWidgetItem
-        windows = enum_visible_windows()
+        windows = [(hwnd, title, get_window_process_id(hwnd)) for hwnd, title in enum_visible_windows()]
         if not windows:
             _show_message_box(self, QMessageBox.Information, tr('提示'), tr('未找到可用窗口'))
             return
@@ -4857,10 +4861,10 @@ class SettingsWindow(QWidget):
         def _populate(keyword=''):
             lst.clear()
             kw = keyword.strip().lower()
-            for hwnd, title in windows:
+            for hwnd, title, pid in windows:
                 if not kw or kw in title.lower():
                     item = QListWidgetItem(title)
-                    item.setData(Qt.UserRole, hwnd)
+                    item.setData(Qt.UserRole, (hwnd, pid))
                     lst.addItem(item)
             if lst.count() > 0:
                 lst.setCurrentRow(0)
@@ -4891,7 +4895,11 @@ class SettingsWindow(QWidget):
         if dlg.exec() == QDialog.Accepted:
             cur = lst.currentItem()
             if cur is not None:
-                self.target_hwnd = cur.data(Qt.UserRole)
+                self.target_hwnd, self.target_pid = cur.data(Qt.UserRole)
+                if not self._has_bound_window():
+                    self.target_hwnd = self.target_pid = None
+                    self.status_label.setText(tr('目标窗口已关闭，请重新选择窗口'))
+                    return
                 self.status_label.setText(tr('已绑定: {title}', title=cur.text()))
 
     def _is_in_drag_area(self, pos):
@@ -5064,19 +5072,21 @@ class SettingsWindow(QWidget):
         save_config(config)
         self._refresh_model_latency_bar()
 
-        if self.mode == 'window' and not self.target_hwnd:
+        if self.running:
+            self.stop_translation()
+            return
+        if self.mode == 'window' and not self._has_bound_window():
+            self.target_hwnd = self.target_pid = None
+            self.status_label.setText(tr('请选择要翻译的窗口'))
             self.pick_window()
-            if not self.target_hwnd:
+            if not self._has_bound_window():
                 return
         if self.mode == 'region' and not self.region:
             self.pick_region()
             if not self.region:
                 return
 
-        if self.running:
-            self.stop_translation()
-        else:
-            self.start_translation()
+        self.start_translation()
 
     def start_translation(self):
         if hasattr(self, 'settings_panel') and self.settings_panel.current_provider == 'ai':
@@ -5173,7 +5183,7 @@ class SettingsWindow(QWidget):
         provider = self.settings_panel.current_provider
         worker = TranslationWorker(
             'ja', 'zh-CN', mode=self.mode,
-            target_hwnd=self.target_hwnd,
+            target_hwnd=self.target_hwnd, target_pid=self.target_pid,
             region=self.region, provider=provider,
             force_refresh=force_refresh,
             initial_frame=initial_frame,
@@ -5239,6 +5249,11 @@ class SettingsWindow(QWidget):
     def check_and_dispatch(self):
         if not self.running:
             return
+        if self.mode == 'window' and not self._has_bound_window():
+            self.target_hwnd = self.target_pid = None
+            self.stop_translation()
+            self.status_label.setText(tr('目标窗口已关闭，请重新选择窗口'))
+            return
         if self.overlay.is_user_hidden():
             return
         if self.worker and self.worker.isRunning():
@@ -5248,8 +5263,8 @@ class SettingsWindow(QWidget):
         initial_frame = None
         is_subtitle_mode = self.mode in ('region', 'window')
 
-        if self.mode == 'window' and self.target_hwnd:
-            if not is_window_valid(self.target_hwnd):
+        if self.mode == 'window':
+            if not is_window_valid(self.target_hwnd, self.target_pid):
                 self.overlay.clear_labels()
                 reset_dedup_state()
                 return
