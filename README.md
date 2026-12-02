@@ -110,7 +110,7 @@ python -m foxo
 ### 方式二：单文件便携版（`Foxo.exe`）
 
 - 通过 `pyinstaller foxo.spec --clean --noconfirm` 构建的 `dist/Foxo.exe` 为单文件绿色程序。
-- 首次启动会自动将内置的 `data/*.json` 与词库包初始化到 `Foxo.exe` 同级 `data/` 目录（绝不覆盖用户已有修改），`config.json` 与 `translate_cache.db` 均保存在程序同级目录。
+- 便携版使用独立的日中词库资源包。配置和翻译缓存位于客户端目录。
 
 ### 日文菜单 OCR
 
@@ -130,6 +130,14 @@ python -m foxo
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
 </div>
+
+### 首次安装日中词库
+
+可跳过词库安装并使用已配置的翻译服务，也可导入自建词库。
+
+发行者可在 `config.json` 填写 `glossary_resource_url` 作为完整包的 HTTPS 直链。使用 Mirror 酱时，在 `glossary_mirror` 配置官方分配的 `rid`，并仅填写官方指定的 `os`、`arch` 和 `channel`。本地版没有预设资源地址。首次安装请求全量包，CDK 可留空，仅在本次运行使用；镜像未返回下载地址时，可回退到已配置的直链或选用本地 ZIP。下载请求不含截图或识别文字。[Mirror 酱接入文档](https://github.com/MirrorChyan/docs/blob/main/Integration.md)
+
+支持基础术语、描述模板及用户自建词库。词库以紧凑 UTF-8 JSON 保存，安装后可以编辑。下载的压缩包不会额外缓存在磁盘。
 
 ### 本地词库与备用翻译
 
@@ -181,7 +189,7 @@ Foxo 内置 `11` 项一键预设（支持下拉自动拉取官方 `/models` 列�
 2. **数值参数化模板 `{0}`**：自动将日文技能/装备描述中的数字与百分比提取为占位符模板，升级后数值改变也能精准匹配并回填实时数值。
 3. **2-gram 倒排模糊直替**：对长文本描述建立 2-gram 倒排索引，容忍 OCR 识别错 1~2 个字符直接命中官方译文。
 
-已内置 **《蓝色星原：旅谣》(Azur Promilia JP)** 词库包（`data/packs/azur_promilia.json`，含 `354` 条日汉专有名词 + `247` 条技能/灵子/装备描述直替）与 BWIKI 官方中文参考库（`data/references/azur_promilia.json`，收录 `1,758` 条装备、牵绊礼物、道具、料理、奇波与鞍具资料）。点击设置页 **编辑词库 / 技能直替** 即可在三标签交互表格中搜索、单独启停词条、对照参考库配对或批量导入 CSV / TSV / JSON。
+便携版通过独立资源包安装日服词库。源码目录另含 BWIKI 参考库，供词库编辑器选用。
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">

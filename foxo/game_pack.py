@@ -51,6 +51,9 @@ def _local_numeric_templates(terms):
         # At least one visible word is needed to identify a label on screen.
         if not any(ch.isalpha() for part in parts[::2] for ch in part):
             continue
+        # A possessive particle alone cannot distinguish a label from OCR noise.
+        if parts[::2] == ['', 'の', '']:
+            continue
         templates.setdefault(tuple(parts[::2]), []).append((parts[1::2], translation))
     return templates
 

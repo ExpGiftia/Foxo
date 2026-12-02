@@ -4,7 +4,6 @@ import os
 import sys
 import json
 import copy
-import shutil
 from urllib.parse import urlsplit
 
 # ============================================================
@@ -27,32 +26,6 @@ OCR_MODELS_DIR = os.path.join(MODELS_DIR, 'ocr')
 CONFIG_FILE = os.path.join(APP_DIR, 'config.json')
 DEFAULT_DICT_FILE = os.path.join(DATA_DIR, 'game_dict.json')
 
-
-def _ensure_user_data_seeded():
-    """打包版首次启动时，将内置的默认词典与游戏词库包复制到 exe 同级 data/ 目录（不覆盖用户已有修改）"""
-    if not IS_FROZEN:
-        return
-    seed_root = os.path.join(BUNDLE_DIR, 'data')
-    if not os.path.isdir(seed_root):
-        return
-    os.makedirs(DATA_DIR, exist_ok=True)
-    for root, _dirs, files in os.walk(seed_root):
-        rel_dir = os.path.relpath(root, seed_root)
-        dst_dir = DATA_DIR if rel_dir == '.' else os.path.join(DATA_DIR, rel_dir)
-        os.makedirs(dst_dir, exist_ok=True)
-        for fname in files:
-            if not fname.endswith('.json'):
-                continue
-            src_file = os.path.join(root, fname)
-            dst_file = os.path.join(dst_dir, fname)
-            if not os.path.exists(dst_file):
-                try:
-                    shutil.copy2(src_file, dst_file)
-                except Exception as e:
-                    print(f'[Config] 初始化数据文件 {fname} 失败: {e}')
-
-
-_ensure_user_data_seeded()
 
 # ============================================================
 # 作者信息
@@ -83,6 +56,8 @@ AI_PRESETS = [
 # ============================================================
 
 DEFAULT_CONFIG = {
+    'glossary_resource_url': '',
+    'glossary_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
     # 界面语言
     'language': 'zh',
     'settings_mode': 'simple',  # 设置页显示模式: 'simple'（简约） | 'pro'（专业）

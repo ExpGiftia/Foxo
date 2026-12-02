@@ -110,7 +110,7 @@ python -m foxo
 ### Portable Single-File Executable (`Foxo.exe`)
 
 - Building with `pyinstaller foxo.spec --clean --noconfirm` produces a standalone `dist/Foxo.exe`.
-- On first run, built-in `data/*.json` dictionaries and game packs are seeded beside `Foxo.exe` without overwriting user modifications; `config.json` and `translate_cache.db` remain portable in the executable directory.
+- The portable build uses a separate glossary pack and stores its settings and translation cache beside the client.
 
 ### Japanese menu OCR
 
@@ -130,6 +130,14 @@ Run `python -m tests.benchmark_jp_menu` to measure local recognition accuracy an
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
 </div>
+
+### First-run Japanese glossary
+
+You can skip glossary setup and use your configured translation provider, or import your own dictionary.
+
+Distributors can set `glossary_resource_url` in `config.json` to an HTTPS link to the full pack. To enable MirrorChyan, set the assigned `rid` in `glossary_mirror` and only add `os`, `arch` and `channel` as agreed with the service. This local build ships with no distribution endpoint. First-run setup requests a full pack. An optional CDK is held in memory for this session. If the mirror returns no download URL, Foxo can use the configured direct link or a local ZIP. Resource requests contain no screenshots or recognized text. [MirrorChyan integration guide](https://github.com/MirrorChyan/docs/blob/main/Integration.md)
+
+Foxo supports base terms, description templates and user dictionaries. Installed dictionaries are editable compact UTF-8 JSON. Foxo does not keep a second copy of a downloaded archive.
 
 ### Local glossary and backup translation
 
@@ -181,7 +189,7 @@ To make skill upgrades, stat changes, and common UI labels instant and immune to
 2. **Numeric Parameter Templates (`{0}`)**: Extracts numbers and percentages into placeholders automatically so upgraded skills/items match and refill live values.
 3. **2-Gram Fuzzy Matching**: Inverted 2-gram index tolerates 1-2 OCR character errors on long descriptions.
 
-Includes the built-in **Azur Promilia (JP)** pack (`data/packs/azur_promilia.json`, `354` proper-noun terms + `247` skill/kibo/equipment templates) paired with a `1,758`-entry official BWIKI reference library (`data/references/azur_promilia.json`), editable via the 3-tab interactive dialog with per-entry toggles and CSV/TSV/JSON import.
+The portable build installs the JP glossary separately. The source checkout also includes the optional BWIKI reference catalog for glossary editing.
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
