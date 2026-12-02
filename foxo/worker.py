@@ -1054,7 +1054,6 @@ class TranslationWorker(QThread):
     result_ready = Signal(list, str, dict)
     batch_start = Signal(int)
     prune_stale = Signal(list)
-    ai_latency = Signal(str, int, int)
     finished_status = Signal(str)
     finished_error = Signal(str)
     batch_done = Signal()
@@ -1766,16 +1765,14 @@ class TranslationWorker(QThread):
                             chunk_queue.clear()
                             break
                         ch = chunk_queue.pop(0)
-                        m_out = {}
                         fut = pool.submit(
                             translate_ai_chunk,
                             ch, sys_prompt, self.src_lang, self.dest_lang,
                             api_key, base_url, model,
-                            metrics_out=m_out,
                             on_item=lambda oi, tr, q=stream_queue: q.put((oi, tr)),
                             cancel_event=self._cancel_event,
                         )
-                        pending[fut] = (ch, m_out)
+                        pending[fut] = ch
 
                 _fill_inflight()
 
@@ -1880,7 +1877,7 @@ class TranslationWorker(QThread):
                         break
 
                     for fut in completed_futs:
-                        chunk, m_out = pending.pop(fut)
+                        chunk = pending.pop(fut)
                         try:
                             chunk_map, err_msg = fut.result()
                         except Exception as e:
@@ -1892,13 +1889,6 @@ class TranslationWorker(QThread):
 
                         if chunk_map:
                             any_succeeded = True
-                            ttft_val = m_out.get('ttft_ms')
-                            if ttft_val is not None:
-                                self.ai_latency.emit(
-                                    str(m_out.get('model') or model),
-                                    int(ttft_val),
-                                    int(m_out.get('total_ms') or ttft_val),
-                                )
                         elif err_msg and not first_err:
                             first_err = err_msg
                             if any(tag in err_msg for tag in ('HTTP 401', 'HTTP 403', 'HTTP 404', '未配置')):

@@ -68,7 +68,6 @@ _TRANSLATIONS = {
     # ===== 品牌 / 通用 =====
     'Foxo': {'en': 'Foxo'},
     '时译': {'en': 'Foxo'},
-    '实时屏幕翻译工具': {'en': 'Real-time Game Overlay Translator'},
     'Foxo - 实时游戏原地翻译': {'en': 'Foxo - Real-time Game Overlay Translator'},
     'F6 开关翻译 · F7 显隐覆盖层 · F8 强制刷新': {
         'en': 'F6 Toggle · F7 Hide/Show Overlay · F8 Refresh'
@@ -122,18 +121,15 @@ _TRANSLATIONS = {
     '应用': {'en': 'Apply'},
     '关闭': {'en': 'Close'},
     '保存': {'en': 'Save'},
-    '下一步': {'en': 'Next'},
-    '上一步': {'en': 'Back'},
     '完成': {'en': 'Finish'},
-    '跳过': {'en': 'Skip'},
     '提示': {'en': 'Tip'},
     '错误': {'en': 'Error'},
     '警告': {'en': 'Warning'},
 
 
     # ===== 主窗口 =====
+    '日语 → 简体中文': {'en': 'Japanese → Simplified Chinese'},
     '选择翻译模式': {'en': 'Select Translation Mode'},
-    '· 支持全屏 / 窗口 / 选区': {'en': '· Fullscreen / Window / Region'},
     '全屏翻译': {'en': 'Fullscreen'},
     '翻译整个屏幕内容': {'en': 'Translate entire screen'},
     '应用窗口翻译': {'en': 'App Window'},
@@ -185,7 +181,6 @@ _TRANSLATIONS = {
     '翻译源': {'en': 'Providers'},
     '性能': {'en': 'Performance'},
     '界面': {'en': 'Interface'},
-    '开发者': {'en': 'Developer'},
     '返回': {'en': 'Back'},
 
 
@@ -259,8 +254,6 @@ _TRANSLATIONS = {
 
     # ===== 初始化 =====
     '初始化': {'en': 'Initialize'},
-    '初始化设置': {'en': 'Initialize Settings'},
-    '重新进行初始设置': {'en': 'Re-run initial setup'},
     '确定要将所有设置恢复为默认值吗？\n\n此操作会重置：\n• 翻译源设置\n• 性能参数（OCR、循环、合并）\n• 界面样式（字号、边距、圆角）\n\n翻译源密钥也会被清空，请提前备份。': {
         'en': 'Are you sure you want to reset all settings to defaults?\n\nThis will reset:\n• Translation provider settings\n• Performance parameters (OCR, loop, merge)\n• Interface style (font, padding, radius)\n\nAPI keys will also be cleared. Please back up first.'
     },
@@ -269,14 +262,7 @@ _TRANSLATIONS = {
 
 
     # ===== 欢迎引导 =====
-    '欢迎使用': {'en': 'Welcome to'},
-    '首次使用请完成简单设置（约 30 秒）': {
-        'en': 'Complete a quick setup for first-time use (about 30 seconds)'
-    },
-    '选择软件界面语言': {'en': 'Choose interface language'},
-    '选择默认翻译源': {'en': 'Choose default translation provider'},
     '选择翻译预设': {'en': 'Choose translation preset'},
-    '稍后可在设置中修改': {'en': 'Can be changed later in settings'},
     '完成设置，开始使用': {'en': 'Setup complete, start using'},
     '已保存您的偏好设置': {'en': 'Your preferences have been saved'},
 
@@ -584,14 +570,6 @@ _TRANSLATIONS = {
 
 
     # ===== 开发者页 =====
-    '开发者选项': {'en': 'Developer Options'},
-    '以下选项用于开发者调试或发布前恢复出厂状态，普通用户请勿使用。': {
-        'en': 'These options are for developer debugging or factory reset before release. Not for regular users.'
-    },
-    '恢复出厂设置': {'en': 'Factory Reset'},
-    '将应用恢复到首次启动时的状态：\n• 清空所有配置（翻译源密钥、参数设置等）\n• 清空翻译结果缓存（SQLite）\n• 所有参数恢复默认值\n• 当前设置面板立即刷新': {
-        'en': 'Restore the app to first-launch state:\n• Clear all settings (provider keys, parameters, etc.)\n• Clear translation result cache (SQLite)\n• All parameters restored to defaults\n• Settings panel refreshes immediately'
-    },
     '确认恢复出厂设置？': {'en': 'Confirm Factory Reset?'},
     '此操作将清空所有设置和翻译缓存。\n\n请确认：\n• 所有翻译源 API 密钥将被删除\n• 所有自定义参数将恢复默认\n• 翻译缓存数据库将清空\n\n此操作无法撤销，是否继续？': {
         'en': 'This will clear all settings and translation cache.\n\nConfirm:\n• All API keys will be deleted\n• All custom parameters restored to defaults\n• Translation cache database will be cleared\n\nThis cannot be undone. Continue?'
@@ -600,7 +578,6 @@ _TRANSLATIONS = {
     '所有设置已恢复为默认值。': {
         'en': 'All settings have been restored to defaults.'
     },
-    '调试信息': {'en': 'Debug Info'},
     '配置 AI 兼容接口、游戏术语词库与免费翻译源': {
         'en': 'Configure AI-compatible endpoints, game glossaries, and free providers'
     },
@@ -612,9 +589,6 @@ _TRANSLATIONS = {
     },
     '一键切换场景预设，自动同步性能与识别参数': {
         'en': 'Switch scene presets to sync performance and OCR parameters in one click'
-    },
-    '调试信息与恢复出厂配置': {
-        'en': 'Diagnostics and factory reset'
     },
     '已为你推荐均衡预设，点击卡片即可立即应用并同步至性能页。': {
         'en': 'Recommended balanced preset is active; click any card to apply immediately.'
@@ -736,100 +710,12 @@ _TRANSLATIONS = {
     },
 
     # ===== 首字延迟与模型状态 =====
-    '模型 {name}': {'en': 'Model {name}'},
-    '翻译源 {name}': {'en': 'Provider {name}'},
-    '首字延迟 {val}': {'en': 'TTFT {val}'},
-    '首字延迟 --': {'en': 'TTFT --'},
-    '响应延迟 {val}': {'en': 'Latency {val}'},
     '测试日译中效果': {'en': 'Test JA->ZH Translation'},
     '测试中...': {'en': 'Testing...'},
-    '翻译速度与效果测试': {'en': 'Translation Speed & Output Test'},
-    '首字延迟 (TTFT)': {'en': 'First Token (TTFT)'},
-    'Token 速度': {'en': 'Token Speed'},
-    '总耗时': {'en': 'Total Time'},
-    '响应延迟': {'en': 'Response Latency'},
-    '正在请求翻译，等待首字响应...': {'en': 'Requesting translation, waiting for first token...'},
-    '已收到首字，正在生成译文...': {'en': 'First token received, generating translation...'},
-    '正在请求免费翻译接口...': {'en': 'Requesting free translation service...'},
-    '测试完成': {'en': 'Test completed'},
-    '测试失败：{err}': {'en': 'Test failed: {err}'},
-    '原文 (日语)': {'en': 'Source (Japanese)'},
-    '译文 (简体中文)': {'en': 'Translation (Simplified Chinese)'},
-    '等待返回...': {'en': 'Waiting for response...'},
-    '重新测试': {'en': 'Retest'},
-    '接口统计 ({n} tok)': {'en': 'API usage ({n} tok)'},
-    '估算 ({n} tok)': {'en': 'Estimated ({n} tok)'},
-    '非流式接口': {'en': 'Non-streaming'},
-    '首字响应': {'en': 'First token'},
-    '流式输出': {'en': 'Streaming'},
     '接口未返回译文': {'en': 'No translation returned'},
-    '免费翻译接口请求失败或今日额度已用尽': {'en': 'Free translation failed or daily quota exhausted'},
-    '已取消测试': {'en': 'Test cancelled'},
 
     # ===== 关于与自动更新 =====
-    '关于': {'en': 'About'},
-    '版本信息、作者主页与手动检查更新': {'en': 'Version info, author page, and manual update checks'},
     '当前版本': {'en': 'Current Version'},
-    '作者': {'en': 'Author'},
-    '哔哩哔哩个人空间': {'en': 'Bilibili Space'},
-    '访问作者主页': {'en': 'Visit Author Page'},
-    'GitHub 仓库': {'en': 'GitHub Repository'},
-    '打开仓库': {'en': 'Open Repo'},
-    '暂未创建（敬请期待）': {'en': 'Not created yet (coming soon)'},
-    'GitHub 页面暂未创建': {'en': 'GitHub Page Not Created Yet'},
-    'GitHub 仓库页面暂未创建，待发布后将在此关联项目主页并支持检查更新与自动更新。': {
-        'en': 'The GitHub repository page has not been created yet. Once published, project links and update checks will be enabled here.'
-    },
-    '检查更新与自动更新': {'en': 'Check & Auto Update'},
-    '默认优先使用 GitHub 官方源检测更新，网络异常时自动切换镜像源。': {
-        'en': 'Checks GitHub official source first and automatically falls back to mirrors if unreachable.'
-    },
-    'GitHub 检查更新': {'en': 'Check GitHub Updates'},
-    '检查中...': {'en': 'Checking...'},
-    '立即自动更新': {'en': 'Auto Update Now'},
-    '取消下载': {'en': 'Cancel Download'},
-    '未配置仓库': {'en': 'Repo Unconfigured'},
-    '等待检测': {'en': 'Ready to Check'},
-    '正在检测': {'en': 'Checking'},
-    '发现新版本': {'en': 'Update Available'},
-    '已是最新': {'en': 'Up to Date'},
-    '检测失败': {'en': 'Check Failed'},
-    '下载中': {'en': 'Downloading'},
-    'GitHub 页面暂未创建，当前仅保留本地版本信息与检查更新入口；创建仓库并填入仓库地址后即可启用在线检测与自动更新。': {
-        'en': 'GitHub page is not created yet. Online check and auto-update will work once the repository address is configured.'
-    },
-    '正在从 GitHub 官方源检查更新（不可用时将自动切换镜像源）...': {
-        'en': 'Checking GitHub official source (auto-fallback to mirrors if unreachable)...'
-    },
-    '当前已是最新版本 v{ver}（来源：{src}）': {
-        'en': 'You are on the latest version v{ver} (Source: {src})'
-    },
-    '发现新版本 v{latest}（当前 v{current}，来源：{src}）': {
-        'en': 'New version v{latest} available (Current: v{current}, Source: {src})'
-    },
-    '检查更新失败：{err}': {'en': 'Update check failed: {err}'},
-    '暂无可用新版本可更新，请先执行检查更新。': {
-        'en': 'No update available. Please check for updates first.'
-    },
-    '当前版本未附带自动下载安装包地址，请前往发布页手动下载。': {
-        'en': 'No downloadable asset found for this release. Please download manually from the release page.'
-    },
-    '正在准备下载更新...': {'en': 'Preparing to download update...'},
-    '正在从 {src} 下载... {pct}% ({done}/{total})': {
-        'en': 'Downloading from {src}... {pct}% ({done}/{total})'
-    },
-    '正在从 {src} 下载... {done}': {'en': 'Downloading from {src}... {done}'},
-    '下载已完成（来源：{src}）': {'en': 'Download complete (Source: {src})'},
-    '更新已就绪': {'en': 'Update Ready'},
-    '新版本 v{ver} 已下载完成（来源：{src}）。\n\n点击「是」立即关闭当前程序并自动替换重启为新版本；点击「否」稍后手动更新。': {
-        'en': 'Version v{ver} has finished downloading (Source: {src}).\n\nClick "Yes" to close Foxo, apply the update, and restart automatically; click "No" to update later.'
-    },
-    '源码模式暂不支持自动覆盖可执行文件，安装包已保存至：\n{path}\n\n来源：{src}': {
-        'en': 'Auto-replace is only supported in packaged builds. The downloaded file is saved at:\n{path}\n\nSource: {src}'
-    },
-    '自动更新失败': {'en': 'Auto Update Failed'},
-    '下载或应用更新时出错：{err}': {'en': 'Failed to download or apply update: {err}'},
-    '已取消更新下载。': {'en': 'Update download cancelled.'},
     # ===== 显卡加速 OCR 与 AI 高并发极速模式 =====
     '自动推荐': {'en': 'Auto (Recommended)'},
     'F8 在线复核：上传截图至 Google Vision': {'en': 'F8 online OCR: send screenshot to Google Vision'},

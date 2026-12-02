@@ -1,5 +1,6 @@
 """设置页简约/专业模式切换单元测试"""
 
+from concurrent.futures import Future
 import json
 import os
 import tempfile
@@ -56,11 +57,42 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
             selector.setCurrentIndex(selector.findData('server'))
             self.assertEqual(config_mod.load_config()['ocr_rec_variant'], 'server')
             self.assertIn('84.6', panel._ocr_model_btn.text())
-            panel._switch_tab('about')
+            panel._switch_tab('provider')
             panel._switch_tab('perf')
             self.assertEqual(panel._ocr_model_selector.currentData(), 'server')
             panel._ocr_model_selector.setCurrentIndex(panel._ocr_model_selector.findData('mobile'))
             self.assertIn('16.6', panel._ocr_model_btn.text())
+
+    def test_inline_provider_check_and_switch(self):
+        panel = None
+        with patch.dict(config, translation_source='mymemory'), patch('foxo.ui.settings_window.save_config'), patch(
+            'foxo.ui.settings_window.get_translate_pool'
+        ) as pool:
+            try:
+                panel = SettingsPanel(logo_icon=QIcon())
+                self.assertEqual(set(panel._nav_buttons), {'provider', 'perf', 'ui'})
+                result = Future()
+                pool.return_value.submit.return_value = result
+                panel._test_translation()
+                self.assertFalse(panel._test_btn.isEnabled())
+                result.set_result('返回游戏')
+                panel._finish_translation_test()
+                self.assertIn('返回游戏', panel._test_result.text())
+                self.assertTrue(panel._test_btn.isEnabled())
+
+                panel._on_provider_clicked('ai')
+                pending = Future()
+                pool.return_value.submit.return_value = pending
+                panel._test_translation()
+                cancel_event = pool.return_value.submit.call_args.kwargs['cancel_event']
+                panel._switch_tab('perf')
+                self.assertTrue(cancel_event.is_set())
+                self.assertTrue(pending.cancelled())
+                panel._switch_tab('provider')
+                self.assertTrue(panel._test_result.isHidden())
+            finally:
+                if panel is not None:
+                    panel.close()
 
     def test_mode_toggle_position_and_tab_visibility(self):
         config['settings_mode'] = 'simple'
@@ -143,7 +175,7 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
 
                 for mode in ('simple', 'pro'):
                     win.settings_panel.set_settings_mode(mode, animate=False)
-                    for tab in ('provider', 'ui', 'perf', 'about'):
+                    for tab in ('provider', 'ui', 'perf'):
                         win.settings_panel._switch_tab(tab)
                         self.app.processEvents()
                         cf = win.settings_panel._content_frame

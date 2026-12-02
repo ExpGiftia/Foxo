@@ -341,7 +341,7 @@ class TestUiLightThemeAndPopup(unittest.TestCase):
                     win.settings_panel.show()
                     app.processEvents()
 
-                    for tab in ('provider', 'ui', 'perf', 'about'):
+                    for tab in ('provider', 'ui', 'perf'):
                         win.settings_panel._switch_tab(tab)
                         app.processEvents()
                         cf = win.settings_panel._content_frame
@@ -1262,42 +1262,6 @@ class TestSubtitleStabilitySharpOverlayAndTTFT(unittest.TestCase):
             ov.hide_overlay()
             ov.close()
 
-    def test_status_bar_displays_model_and_ttft_latency(self):
-        """主窗底部状态条应显示当前模型名并在收到首字延迟信号后刷新 TTFT 数值"""
-        from unittest.mock import patch
-        from PySide6.QtWidgets import QApplication
-        from foxo.config import config
-        from foxo.ui.settings_window import SettingsWindow
-
-        app = QApplication.instance() or QApplication([])
-        orig_src = config.get('translation_source')
-        orig_ai = dict(config.get('ai') or {})
-        win = None
-        try:
-            config['translation_source'] = 'ai'
-            config['ai'] = {
-                'base_url': 'https://amr-link.open-design.ai/v1',
-                'api_key': 'sk-test',
-                'model': 'deepseek-v4.1-flash-eco',
-            }
-            with patch.object(SettingsWindow, '_preload_ocr'), \
-                 patch.object(SettingsWindow, '_init_global_hotkeys'):
-                win = SettingsWindow()
-            self.assertIn('deepseek-v4.1-flash-eco', win.model_info_label.text())
-            self.assertIn('--', win.ttft_label.text())
-
-            win.on_ai_latency('deepseek-v4.1-flash-eco', 840, 1420)
-            self.assertIn('840ms', win.ttft_label.text())
-
-            win.on_ai_latency('deepseek-v4.1-flash-eco', 2150, 3100)
-            self.assertIn('2.15s', win.ttft_label.text())
-        finally:
-            if win is not None:
-                win.close()
-            config['translation_source'] = orig_src
-            config['ai'] = orig_ai
-
-
 class TestSpeedInterruptAndStability(unittest.TestCase):
     def test_dxgi_warmup_is_idempotent_until_reset(self):
         """DXGI warmup 预热后应幂等跳过，仅在释放重建后才重新抓取预热帧"""
@@ -1848,135 +1812,7 @@ class TestSpeedInterruptAndStability(unittest.TestCase):
         self.assertFalse(_is_untranslated_echo('テスト', '100000', 'ja', 'zh-CN'))
 
 
-class TestTranslationTestDialogAndCentering(unittest.TestCase):
-    def test_translation_test_dialog_displays_live_ttft_speed_and_retests(self):
-        """测试弹窗应立即显示实时首字延迟、Token 速度与译文，且重复测试不触发 QThread 已销毁异常"""
-        import time
-        from unittest.mock import patch
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QApplication
-        from foxo.config import config
-        from foxo.ui.settings_window import SettingsWindow, _TranslationTestDialog
-
-        app = QApplication.instance() or QApplication([])
-        orig_src = config.get('translation_source')
-        orig_ai = dict(config.get('ai') or {})
-        win = None
-        dlg = None
-        try:
-            config['translation_source'] = 'ai'
-            config['ai'] = {
-                'base_url': 'https://api.openai.com/v1',
-                'api_key': 'sk-test',
-                'model': 'gpt-4o-mini',
-            }
-            with patch.object(SettingsWindow, '_preload_ocr'), \
-                 patch.object(SettingsWindow, '_init_global_hotkeys'):
-                win = SettingsWindow()
-            win.setAttribute(Qt.WA_DontShowOnScreen, True)
-
-            def _fake_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', base_url='',
-                            model='', metrics_out=None, on_item=None, cancel_event=None,
-                            include_usage=False, on_first_token=None, on_delta=None):
-                if on_first_token is not None:
-                    on_first_token(320)
-                time.sleep(0.02)
-                if isinstance(metrics_out, dict):
-                    metrics_out.update({
-                        'model': model,
-                        'ttft_ms': 320,
-                        'total_ms': 820,
-                        'output_tokens': 21,
-                        'tokens_per_sec': 40.0,
-                        'tokens_estimated': False,
-                        'is_stream': True,
-                    })
-                return {0: '魔法攻击力提升15%，技能冷却时间缩短10秒。'}, ''
-
-            dlg = _TranslationTestDialog(
-                parent=win.settings_panel,
-                provider='ai',
-                retiring_threads=win.settings_panel._retiring_threads,
-            )
-            dlg.ai_latency.connect(win.on_ai_latency)
-
-            with patch('foxo.translation.translate_ai_chunk', side_effect=_fake_chunk):
-                for _attempt in range(2):
-                    dlg.start_test()
-                    deadline = time.monotonic() + 3.0
-                    while dlg._running and time.monotonic() < deadline:
-                        app.processEvents()
-                        time.sleep(0.01)
-                    # 清空 finished/deleteLater 队列，确保第二轮验证已清理线程引用不报 RuntimeError
-                    for _ in range(10):
-                        app.processEvents()
-                        time.sleep(0.005)
-                    self.assertFalse(dlg._running)
-                    self.assertEqual(dlg.ttft_value_label.text(), '320ms')
-                    self.assertEqual(dlg.speed_value_label.text(), '40.0 tok/s')
-                    self.assertIn('21 tok', dlg.speed_sub_label.text())
-                    self.assertEqual(dlg.total_value_label.text(), '820ms')
-                    self.assertIn('魔法攻击力提升15%', dlg.result_label.text())
-                    self.assertIn('320ms', win.ttft_label.text())
-        finally:
-            if dlg is not None:
-                dlg.close()
-            if win is not None:
-                win.close()
-            config['translation_source'] = orig_src
-            config['ai'] = orig_ai
-
-    def test_settings_panel_test_translation_cancels_cleanly_on_early_close(self):
-        """点击测试后立即弹窗，请求未结束前关闭弹窗应取消线程并安全退出"""
-        import time
-        from unittest.mock import patch
-        from PySide6.QtCore import Qt, QTimer
-        from PySide6.QtWidgets import QApplication
-        from foxo.config import config
-        from foxo.ui.settings_window import SettingsWindow
-
-        app = QApplication.instance() or QApplication([])
-        orig_src = config.get('translation_source')
-        orig_ai = dict(config.get('ai') or {})
-        win = None
-        try:
-            config['translation_source'] = 'ai'
-            config['ai'] = {
-                'base_url': 'https://api.openai.com/v1',
-                'api_key': 'sk-test',
-                'model': 'gpt-4o-mini',
-            }
-            with patch.object(SettingsWindow, '_preload_ocr'), \
-                 patch.object(SettingsWindow, '_init_global_hotkeys'):
-                win = SettingsWindow()
-            win.setAttribute(Qt.WA_DontShowOnScreen, True)
-
-            cancelled_seen = []
-
-            def _blocking_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', base_url='',
-                                model='', metrics_out=None, on_item=None, cancel_event=None,
-                                include_usage=False, on_first_token=None, on_delta=None):
-                if cancel_event is not None:
-                    cancel_event.wait(2.0)
-                    cancelled_seen.append(cancel_event.is_set())
-                return {}, ''
-
-            def _close_soon():
-                dlg = getattr(win.settings_panel, '_test_dialog', None)
-                if dlg is not None:
-                    dlg.reject()
-
-            QTimer.singleShot(80, _close_soon)
-            with patch('foxo.translation.translate_ai_chunk', side_effect=_blocking_chunk):
-                win.settings_panel._test_translation()
-            win.settings_panel.wait_threads(2000)
-            self.assertEqual(cancelled_seen, [True])
-        finally:
-            if win is not None:
-                win.close()
-            config['translation_source'] = orig_src
-            config['ai'] = orig_ai
-
+class TestDialogCentering(unittest.TestCase):
     def test_show_foxo_message_box_centers_on_top_level_window(self):
         """子控件调用 show_foxo_message_box 时应基于顶层窗口居中定位而非局部坐标"""
         from unittest.mock import patch

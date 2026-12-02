@@ -54,10 +54,10 @@
 | **AI 高并发极速** | `16` 最大在途并发 · 短词 `2` 条/片 | 长句独立 1 条快车道优先，同前缀共享服务端 Prompt Cache |
 | **专属词库包** | 默认启用 `azur_promilia`（`86%` 模糊阈值） | 354 条专有名词 + 247 条技能/灵子/装备描述优先 0ms 直替 |
 
-### AI 高并发极速模式、测试面板与 OCR 噪点净化
+### AI 流式翻译与 OCR 噪点过滤
 
 - **AI 高并发极速模式（`ai_turbo_concurrency`，默认开启）**：`plan_ai_chunks` 将长句（`>= 45` 字）优先拆入 1 条/批独立快车道，短词按细粒度小分片（`ai_turbo_chunk_size` 默认 `2`，可调 `1~6`）通过有界滑动窗口（`ai_max_concurrency` 默认 `16`，可调 `2~32`；底层 `32` 线程与 `32/48` HTTP 连接池）并发请求并共享同一排序 **Prompt Cache** 前缀，配合 `warmup_ai_connection` 提前建立 TLS/Keep-Alive 连接与 `429` 限流抖动重试，大幅压缩整屏等待时间。
-- **SSE 逐条流式上屏与实时评测弹窗**：`translate_ai_chunk` 边解析增量 JSON 键值对边通知覆盖层渲染；主控台底部状态条实时展示当前模型与首字延迟（TTFT）；点击设置页 **测试日译中效果** 即开实时测速窗，显示首字延迟（TTFT）、吞吐速度（`tok/s`）与总耗时。
+- **流式翻译**：AI 逐条返回译文，覆盖层随结果刷新。设置页可用「测试日译中效果」发送示例短句，查看所选翻译源的返回结果。
 - **HUD 噪点过滤**：翻译前过滤杂符和长串数字 ID。
 - **SQLite WAL 持久缓存**：翻译结果保存在 `data/translate_cache.db`（WAL 模式），重复菜单零延迟零费用；在 **设置 -> 性能** 中可查看实际磁盘占用并安全执行 `VACUUM` 清理。
 
@@ -111,7 +111,6 @@ python -m foxo
 
 - 通过 `pyinstaller foxo.spec --clean --noconfirm` 构建的 `dist/Foxo.exe` 为单文件绿色程序。
 - 首次启动会自动将内置的 `data/*.json` 与词库包初始化到 `Foxo.exe` 同级 `data/` 目录（绝不覆盖用户已有修改），`config.json` 与 `translate_cache.db` 均保存在程序同级目录。
-- 要检查或安装更新，请在 **设置 → 关于** 手动选择「GitHub 检查更新」。
 
 ### 日文菜单 OCR
 
@@ -220,7 +219,6 @@ Foxo/
 │   ├── translate_cache.py       # SQLite WAL 持久缓存与磁盘空间回收
 │   ├── worker.py                # 后台异步流水线（噪点净化 / 滑动窗口并发 / 抢占取消）
 │   ├── state.py                 # 跨帧稳定态与锚定记录容器
-│   ├── updater.py               # GitHub 官方源与镜像源检测更新与自替换重启
 │   ├── i18n.py                  # 中英双语界面键值表
 │   ├── logo.py                  # 尖耳狐狸矢量图标生成与透明裁边处理
 │   └── ui/
@@ -229,8 +227,7 @@ Foxo/
 │       ├── settings_window.py   # 主控窗口、设置面板与托盘状态联动
 │       ├── overlay.py           # 原位底色融合透明置顶覆盖层（DPR 物理换算）
 │       ├── game_dict_dialog.py  # 术语表 / 直替表 / 中文参考库三标签交互编辑器
-│       ├── region_selector.py   # 高 DPI 选区框选器
-│       └── welcome_wizard.py    # 引导向导窗口
+│       └── region_selector.py   # 高 DPI 选区框选器
 ├── data/
 │   ├── game_dict.json           # 通用游戏 UI 术语种子词典
 │   ├── packs/

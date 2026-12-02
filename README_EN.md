@@ -54,10 +54,10 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 | **AI Turbo Concurrency** | `16` max concurrent · `2` short items/chunk | Longest-first 1-item fast lane for long lines while sharing one Prompt Cache prefix |
 | **Game Pack** | `azur_promilia` active (`86%` fuzzy threshold) | 354 terms + 247 skill/anima/gear direct replacements resolved at 0ms |
 
-### AI Turbo Concurrency, Live Benchmark & OCR Noise Filtering
+### Streaming AI Translation and OCR Noise Filtering
 
 - **AI Turbo Concurrency (`ai_turbo_concurrency`, on by default)**: `plan_ai_chunks` routes long sentences (`>= 45` chars) into a 1-item-per-request express lane first while batching short strings into fine chunks (`ai_turbo_chunk_size` default `2`, range `1~6`) across a bounded concurrent sliding window (`ai_max_concurrency` default `16`, range `2~32`; `32` worker threads and `32/48` HTTP pool) sharing one deterministic **Prompt Cache** prefix, paired with `warmup_ai_connection` TLS/Keep-Alive preheating and jittered `429` retry.
-- **Incremental SSE Streaming & Live Test Dialog**: `translate_ai_chunk` emits translated pairs as tokens arrive; the main control bar displays real-time `TTFT`, and clicking **Test JP -> ZH** opens an instant dialog reporting `TTFT`, `tok/s` throughput, and total duration.
+- **Streaming translation** updates the overlay as translated lines arrive. Use the sample translation button in Settings to check the selected provider.
 - **HUD noise filtering**: The worker filters stray symbols and long numeric IDs before translation.
 - **SQLite WAL Cache**: Translations persist in `data/translate_cache.db` (WAL mode) for zero-cost repeat UIs, with live disk-usage reporting and safe `VACUUM` cleanup in **Settings -> Performance**.
 
@@ -111,7 +111,6 @@ python -m foxo
 
 - Building with `pyinstaller foxo.spec --clean --noconfirm` produces a standalone `dist/Foxo.exe`.
 - On first run, built-in `data/*.json` dictionaries and game packs are seeded beside `Foxo.exe` without overwriting user modifications; `config.json` and `translate_cache.db` remain portable in the executable directory.
-- To check for and install updates manually, open **Settings → About** and select **Check GitHub Updates**.
 
 ### Japanese menu OCR
 
@@ -220,7 +219,6 @@ Foxo/
 │   ├── translate_cache.py       # SQLite WAL persistent cache & VACUUM cleanup
 │   ├── worker.py                # Async pipeline (noise cleaning / sliding-window AI / preemption)
 │   ├── state.py                 # Cross-frame state container
-│   ├── updater.py               # GitHub release & mirror update checker / installer
 │   ├── i18n.py                  # Bilingual UI string dictionary
 │   ├── logo.py                  # Sharp fox-ear vector logo renderer & alpha trimming
 │   └── ui/
@@ -229,8 +227,7 @@ Foxo/
 │       ├── settings_window.py   # Main window, settings panel & tray menu integration
 │       ├── overlay.py           # Adaptive-blending transparent click-through overlay
 │       ├── game_dict_dialog.py  # 3-tab dictionary, game pack & reference editor
-│       ├── region_selector.py   # High-DPI region selection overlay
-│       └── welcome_wizard.py    # Onboarding wizard dialog
+│       └── region_selector.py   # High-DPI region selection overlay
 ├── data/
 │   ├── game_dict.json           # General game UI glossary seed
 │   ├── packs/

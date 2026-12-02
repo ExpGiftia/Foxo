@@ -54,21 +54,10 @@ def _ensure_user_data_seeded():
 _ensure_user_data_seeded()
 
 # ============================================================
-# 作者信息与 GitHub 更新源配置
+# 作者信息
 # ============================================================
 
 AUTHOR_NAME = '今天也困得想睡觉'
-AUTHOR_BILIBILI_URL = 'https://space.bilibili.com/284856636'
-
-# GitHub 仓库标识（格式 'owner/Foxo'），用于官方源与镜像源检测更新
-GITHUB_REPO = 'miaoyu2233/Foxo'
-GITHUB_API_BASE = 'https://api.github.com'
-GITHUB_WEB_BASE = 'https://github.com'
-GITHUB_MIRRORS = (
-    'https://gh-proxy.com/',
-    'https://ghfast.top/',
-    'https://ghproxy.net/',
-)
 
 # ============================================================
 # AI 翻译源快捷预设（OpenAI 兼容接口）
@@ -93,9 +82,8 @@ AI_PRESETS = [
 # ============================================================
 
 DEFAULT_CONFIG = {
-    # 界面语言与首次启动标记（默认直接进入主界面，不再弹繁琐引导）
+    # 界面语言
     'language': 'zh',
-    'first_run_completed': True,
     'settings_mode': 'simple',  # 设置页显示模式: 'simple'（简约） | 'pro'（专业）
 
     # 翻译源
@@ -205,12 +193,11 @@ def load_config():
                         merged[k].update(v)
                     else:
                         merged[k] = v
-                for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update'):
+                for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update', 'first_run_completed'):
                     merged.pop(obsolete, None)
                 merged['ocr_engine'] = 'rapidocr_v5'
                 if merged.get('ocr_rec_variant') not in ('mobile', 'server'):
                     merged['ocr_rec_variant'] = 'mobile'
-                merged['first_run_completed'] = True
                 merged['language'] = 'zh'
                 merged['src_lang'] = 'ja'
                 merged['dest_lang'] = 'zh-CN'
