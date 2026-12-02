@@ -38,6 +38,41 @@ _RE_HAS_KANA = re.compile(r'[\u3040-\u309F\u30A0-\u30FF]')
 _RE_PASSTHROUGH_LINE = re.compile(r'^[\d\s.,:%+\-/()（）\[\]Lv\.・•×xX★☆]+$')
 
 
+_LOCAL_NUMBER = re.compile(r'(\{\d+\}|\d+(?:[.,]\d+)*)')
+
+
+def _local_numeric_templates(terms):
+    templates = {}
+    for source, translation in terms.items():
+        slots = set(_RE_PLACEHOLDER.findall(source))
+        if not slots or slots != set(_RE_PLACEHOLDER.findall(translation)):
+            continue
+        parts = _LOCAL_NUMBER.split(source)
+        # At least one visible word is needed to identify a label on screen.
+        if not any(ch.isalpha() for part in parts[::2] for ch in part):
+            continue
+        templates.setdefault(tuple(parts[::2]), []).append((parts[1::2], translation))
+    return templates
+
+
+def _fill_local_numbers(text, templates):
+    if not templates or '{' in text or not any(ch.isdecimal() for ch in text):
+        return None
+    parts = _LOCAL_NUMBER.split(text)
+    matches = set()
+    for slots, translation in templates.get(tuple(parts[::2]), ()):
+        values = {}
+        for slot, actual in zip(slots, parts[1::2]):
+            if slot.startswith('{'):
+                if values.setdefault(slot, actual) != actual:
+                    break
+            elif slot != actual:
+                break
+        else:
+            matches.add(_RE_PLACEHOLDER.sub(lambda match: values[match[0]], translation))
+    return matches.pop() if len(matches) == 1 else None
+
+
 def _strip_kana_diacritics(text):
     """去除假名浊音/半浊音组合符，用于抗小字体 OCR 浊点丢失或误加"""
     if not text:
@@ -155,6 +190,7 @@ class GamePack:
         self.meta = self.raw_data.get('meta', {})
         self.name = self.meta.get('name', pack_id)
         self.local_terms = {}
+        self.local_numeric_templates = {}
         self.terms = dict(self.raw_data.get('terms', {}))
         self.entries = list(self.raw_data.get('entries', []))
         self._build_index()
@@ -221,6 +257,11 @@ class GamePack:
             return self.local_terms[key]
         if key in self._terms_exact:
             return self._terms_exact[key]
+        if key in self._entry_exact:
+            return self._entry_exact[key]
+        filled = _fill_local_numbers(key, self.local_numeric_templates)
+        if filled is not None:
+            return filled
         if key.isascii():
             hit = self._terms_lower.get(key.lower())
             if hit is not None:
@@ -486,6 +527,7 @@ class GamePackManager:
                     if not isinstance(pairs, dict):
                         raise ValueError('invalid local glossary')
                     pack.local_terms = {k: v for k, v in pairs.items() if k and isinstance(v, str) and v.strip()}
+                    pack.local_numeric_templates = _local_numeric_templates(pack.local_terms)
             except Exception as e:
                 print(f'[GamePack] 加载 {fname} 失败: {e}')
 
@@ -511,7 +553,8 @@ class GamePackManager:
         if pack is None:
             return None
         key = text.strip()
-        return pack.local_terms.get(key) or pack._terms_exact.get(key) or pack._entry_exact.get(key)
+        return (pack.local_terms.get(key) or pack._terms_exact.get(key) or pack._entry_exact.get(key)
+                or _fill_local_numbers(key, pack.local_numeric_templates))
 
     def match_active(self, text, fuzzy_threshold=None):
         pack = self.get_active_pack()

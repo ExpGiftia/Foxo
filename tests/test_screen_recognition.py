@@ -80,6 +80,22 @@ class TestScreenRecognition(unittest.TestCase):
                             translated='开始强化')
                 self.assertFalse(worker._match_prev_anchored_items([(box, new)], [prev])[1])
 
+    def test_dynamic_menu_values_require_a_complete_unambiguous_label(self):
+        from foxo.game_pack import _fill_local_numbers, _local_numeric_templates
+
+        templates = _local_numeric_templates({
+            'あと{1}分{0}秒': '还有{1}分{0}秒',
+            '能力{0}、上限{0}': '能力{0}，上限{0}',
+            '第1章・残り{0}回': '第1章剩余{0}次',
+            '第{0}章・残り2回': '章节{0}，剩余2次',
+            '{0}枚~{1}枚': '{0}至{1}张',
+        })
+        self.assertEqual(_fill_local_numbers('あと12分3秒', templates), '还有12分3秒')
+        self.assertEqual(_fill_local_numbers('10枚~15枚', templates), '10至15张')
+        self.assertEqual(_fill_local_numbers('能力3.5、上限3.5', templates), '能力3.5，上限3.5')
+        for s in ('能力3、上限4', '第1章・残り2回', '第4章・残り3回', 'あと12分3秒後'):
+            self.assertIsNone(_fill_local_numbers(s, templates))
+
     def test_local_glossary_is_exact_pack_specific_and_excluded_from_ai_prompt(self):
         with tempfile.TemporaryDirectory() as temp:
             data = Path(temp)

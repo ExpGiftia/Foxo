@@ -133,7 +133,7 @@ Run `python -m tests.benchmark_jp_menu` to measure local recognition accuracy an
 
 ### Local glossary and backup translation
 
-The optional local glossary is a UTF-8 JSON object mapping Japanese labels to Simplified Chinese translations. Save it as `data/local_glossaries/azur_promilia.json`, select the Azur Promilia game pack and restart Foxo. Exact matches are translated locally.
+The optional local glossary is a UTF-8 JSON object mapping Japanese labels to Simplified Chinese translations. Save it as `data/local_glossaries/azur_promilia.json`, select the Azur Promilia game pack and restart Foxo. Exact matches are translated locally. Numeric placeholders match whole labels and preserve the values on screen.
 
 To translate new labels after a game update, enable **Use a backup API for glossary and cache misses**, enter a Chat Completions URL, model and API key, and save. This option defaults to off. A loopback endpoint may use an empty key. When enabled, the backup takes over unresolved text, deduplicates it within each frame, and uses the existing cache setting. The request contains the model name, fixed instructions and unmatched OCR text. F8 online OCR has a separate screenshot-sharing setting.
 
