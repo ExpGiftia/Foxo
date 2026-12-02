@@ -1,6 +1,7 @@
 # 核心依赖
 PySide6>=6.5.0
 requests>=2.25.0
+packaging>=23
 mss>=6.0.0
 rapidocr-onnxruntime>=1.3.0
 # Windows 显卡加速 OCR（替代 CPU 版 onnxruntime，支持 N/A/Intel 独显与核显）: onnxruntime-directml>=1.19.0

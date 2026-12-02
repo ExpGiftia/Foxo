@@ -2879,6 +2879,8 @@ class _WindowPickerDialog(QDialog):
 # ============================================================
 
 class SettingsWindow(QWidget):
+    update_hint = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.overlay = TranslationOverlay()
@@ -3038,6 +3040,11 @@ class SettingsWindow(QWidget):
         header.addLayout(title_col)
 
         header.addStretch()
+
+        self.updates_button = QPushButton(tr('检查更新'))
+        self.updates_button.clicked.connect(self._open_updates)
+        self.update_hint.connect(self.updates_button.setText)
+        header.addWidget(self.updates_button)
 
         # 顶部极简功能按钮组：设置（悬停旋齿） / 最小化到托盘 / 关闭
         btn_row = QHBoxLayout()
@@ -3544,6 +3551,35 @@ class SettingsWindow(QWidget):
             elif self.running:
                 self.stop_translation()
         super().keyPressEvent(event)
+
+    def check_updates_on_start(self):
+        if not config.get('check_updates_on_start', True):
+            return
+        from pathlib import Path
+        from foxo.config import APP_DIR
+        from foxo.updates import check
+        kinds = [k for k in ('client', 'glossary') if config.get('update_catalog_url')
+                 or (config.get(k + '_mirror') or {}).get('rid')]
+        if not kinds:
+            return
+        def check_versions():
+            for kind in kinds:
+                try:
+                    if check(Path(APP_DIR), kind, config):
+                        self.update_hint.emit(tr('有可用更新'))
+                        return
+                except Exception:
+                    continue
+        threading.Thread(target=check_versions, daemon=True).start()
+
+    def _open_updates(self):
+        from pathlib import Path
+        from foxo.config import APP_DIR
+        from foxo.ui.update_window import UpdateWindow
+        dialog = UpdateWindow(Path(APP_DIR), config, self)
+        dialog.exec()
+        if dialog.restart:
+            self.close()
 
     def init_tray(self):
         self.tray = QSystemTrayIcon(self.logo_icon, self)

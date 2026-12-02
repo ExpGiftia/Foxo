@@ -58,6 +58,9 @@ AI_PRESETS = [
 DEFAULT_CONFIG = {
     'glossary_resource_url': '',
     'glossary_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
+    'client_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
+    'update_catalog_url': '',
+    'check_updates_on_start': True,
     # 界面语言
     'language': 'zh',
     'settings_mode': 'simple',  # 设置页显示模式: 'simple'（简约） | 'pro'（专业）
@@ -192,6 +195,11 @@ def load_config():
                         merged[k] = v
                 for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update', 'first_run_completed'):
                     merged.pop(obsolete, None)
+                for section in ('client_mirror', 'glossary_mirror'):
+                    options = merged.get(section)
+                    options = options if isinstance(options, dict) else {}
+                    merged[section] = {k: options[k].strip() if isinstance(options.get(k), str) else ''
+                                       for k in DEFAULT_CONFIG[section]}
                 backup = merged.get('glossary_miss_api')
                 if not isinstance(backup, dict):
                     backup = {}

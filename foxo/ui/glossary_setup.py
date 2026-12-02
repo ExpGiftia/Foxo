@@ -2,6 +2,7 @@
 
 from concurrent.futures import Future
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, Thread
 
 from PySide6.QtCore import QTimer
@@ -10,7 +11,9 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout,
 )
 
-from foxo.glossary_resources import ResourceError, install, mirror_package, nearby_pack
+from foxo.glossary_resources import ResourceError, install, nearby_pack
+from foxo.glossary_update import install_update
+from foxo.updates import check, download as fetch_release, version
 
 
 class GlossarySetup(QDialog):
@@ -91,9 +94,18 @@ class GlossarySetup(QDialog):
                 download = source
                 digest = None
                 if source == 'mirror':
-                    resource = mirror_package(self.mirror, cdk)
-                    if resource:
-                        download, digest = resource
+                    resource = check(self.data_dir.parent, 'glossary', {'glossary_mirror': self.mirror},
+                                     cdk, full=True)
+                    if resource and resource.source and version(resource.version) > version('v1'):
+                        with TemporaryDirectory() as folder:
+                            path = Path(folder) / 'glossary.zip'
+                            fetch_release(resource, path, progress)
+                            progress(0)
+                            install_update(self.data_dir.parent, path, resource)
+                        self.download_result.set_result('')
+                        return
+                    if resource and resource.source:
+                        download, digest = resource.source, resource.digest.lower()
                     elif self.direct_url:
                         download = self.direct_url
                     else:

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from zipfile import ZipFile
 
 from foxo import glossary_resources as resources
+from foxo.updates import check
 
 
 class GlossaryResourceTests(unittest.TestCase):
@@ -70,7 +71,7 @@ class GlossaryResourceTests(unittest.TestCase):
         reply.status_code = status
         reply.json.return_value = response
         with patch.object(resources.requests, 'get', return_value=reply) as fetch:
-            result = resources.mirror_package(settings or {'rid': 'Demo'}, cdk)
+            result = check(self.root, 'glossary', {'glossary_mirror': settings or {'rid': 'Demo'}}, cdk)
         return result, fetch.call_args
 
     def test_full_download_request_and_optional_fields(self):
@@ -78,11 +79,11 @@ class GlossaryResourceTests(unittest.TestCase):
         result, call = self.mirror({'code': 0, 'data': {'version_name': 'v1', 'url': url,
                                   'sha256': self.digest, 'update_type': 'full'}},
                                   'test-key', {'rid': 'Demo', 'channel': 'beta'})
-        self.assertEqual(result, (url, self.digest))
+        self.assertEqual((result.source, result.digest), (url, self.digest))
         self.assertEqual(call.kwargs['params'], {'channel': 'beta', 'cdk': 'test-key'})
         self.assertFalse(call.kwargs['allow_redirects'])
         result, call = self.mirror({'code': 0, 'data': {'version_name': 'v1'}})
-        self.assertIsNone(result)
+        self.assertIsNone(result.source)
         self.assertEqual(call.kwargs['params'], {})
 
     def test_mirror_errors_and_incomplete_metadata(self):

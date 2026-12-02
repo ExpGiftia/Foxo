@@ -3,8 +3,8 @@
 import hashlib
 import io
 import os
-import re
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlsplit
 from zipfile import ZipFile
@@ -26,13 +26,15 @@ class ResourceError(ValueError):
     """Message safe to display without exposing credentials or signed URLs."""
 
 
-def mirror_package(settings, cdk):
+def mirror_latest(settings, cdk, current_version=''):
     rid = settings.get('rid')
     if not isinstance(rid, str) or not rid.strip() or rid in ('.', '..') or '/' in rid:
         raise ResourceError('请先配置 Mirror 酱官方提供的词库 RID。')
     params = {key: settings[key] for key in ('os', 'arch', 'channel') if settings.get(key)}
     if cdk:
         params['cdk'] = cdk
+    if current_version:
+        params['current_version'] = current_version
     api = 'https://mirrorchyan.com/api/resources/' + quote(rid, safe='') + '/latest'
     with requests.get(api, params=params, timeout=(5, 12), allow_redirects=False) as response:
         body = response.json()
@@ -47,14 +49,7 @@ def mirror_package(settings, cdk):
     data = body.get('data')
     if not isinstance(data, dict) or not data.get('version_name'):
         raise ResourceError('镜像未返回有效的资源版本。')
-    if not data.get('url'):
-        return None
-    if data.get('update_type', 'full') != 'full':
-        raise ResourceError('首次安装需要完整词库包。')
-    digest = data.get('sha256')
-    if not isinstance(digest, str) or not re.fullmatch('[0-9a-fA-F]{64}', digest):
-        raise ResourceError('镜像缺少完整的 SHA-256 校验值。')
-    return data['url'], digest.lower()
+    return data
 
 
 def missing_files(data_dir):
@@ -69,25 +64,33 @@ def nearby_pack(app_dir):
     return None
 
 
-def _download(url, progress, limit):
+@contextmanager
+def open_download(url):
+    """Follow bounded redirects without forwarding the metadata query or credentials."""
     for _ in range(6):
-        parts = urlsplit(url)
-        local_http = parts.scheme == 'http' and parts.hostname in ('127.0.0.1', '::1', 'localhost')
-        if not parts.hostname or parts.username is not None or not (parts.scheme == 'https' or local_http):
-            raise ResourceError('下载地址必须使用 HTTPS。')
-        with requests.get(url, stream=True, allow_redirects=False, timeout=(5, 12)) as response:
+        u = urlsplit(url)
+        local = u.scheme == 'http' and u.hostname in ('localhost', '127.0.0.1', '::1')
+        if not u.hostname or u.username is not None or not (u.scheme == 'https' or local):
+            raise ResourceError('更新源需要 HTTPS。')
+        with requests.get(url, stream=True, timeout=(5, 15), allow_redirects=False) as response:
             if response.is_redirect:
                 url = urljoin(url, response.headers['Location'])
                 continue
             response.raise_for_status()
-            data = bytearray()
-            for chunk in response.iter_content(65536):
-                data.extend(chunk)
-                if len(data) > limit:
-                    raise ResourceError('下载包超过大小上限。')
-                progress(len(data))
-            return data
-    raise ResourceError('下载地址重定向次数过多。')
+            yield response
+            return
+    raise ResourceError('重定向次数过多。')
+
+
+def _download(url, progress, limit):
+    data = bytearray()
+    with open_download(url) as response:
+        for chunk in response.iter_content(65536):
+            data.extend(chunk)
+            if len(data) > limit:
+                raise ResourceError('下载包超过大小上限。')
+            progress(len(data))
+    return data
 
 
 def install(data_dir, source, progress=lambda size: None, *, mirror_digest=None):

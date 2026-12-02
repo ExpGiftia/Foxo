@@ -139,6 +139,14 @@ Distributors can set `glossary_resource_url` in `config.json` to an HTTPS link t
 
 Foxo supports base terms, description templates and user dictionaries. Installed dictionaries are editable compact UTF-8 JSON. Foxo does not keep a second copy of a downloaded archive.
 
+### Update the client and glossary
+
+Choose **检查更新** (Check for updates) in the main window and select the executable or the glossary. Select the publisher's local `releases.json`, or set `update_catalog_url` to an HTTPS catalog hosted alongside its two files. Use a catalog from a publisher you trust. When a source is configured, the client checks versions in the background at startup. Disable this in the update window if desired. Downloads start after confirmation.
+
+Configure the officially assigned MirrorChyan details separately in `client_mirror` and `glossary_mirror`. Executable updates use the full `Foxo.exe`, exit the running client, replace it, and restart. The previous executable is kept at `.foxo-client-update/previous.exe`. Settings, models and dictionaries are preserved. Glossary updates accept full or incremental ZIPs including removals. The installer checks SHA-256 and validates the JSON, backs up files it replaces (including edits) to `data/.foxo-updates/previous.zip`, and recovers interrupted transactions on startup. Restart to use an updated glossary.
+
+To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.2.0 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
+
 ### Local glossary and backup translation
 
 The optional local glossary is a UTF-8 JSON object mapping Japanese labels to Simplified Chinese translations. Save it as `data/local_glossaries/azur_promilia.json`, select the Azur Promilia game pack and restart Foxo. Exact matches are translated locally. Numeric placeholders match whole labels and preserve the values on screen.

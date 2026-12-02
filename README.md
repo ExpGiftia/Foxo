@@ -139,6 +139,14 @@ python -m foxo
 
 支持基础术语、描述模板及用户自建词库。词库以紧凑 UTF-8 JSON 保存，安装后可以编辑。下载的压缩包不会额外缓存在磁盘。
 
+### 更新客户端和词库
+
+在主窗口点 **检查更新**，选择“Foxo.exe”或“日中词库”。可以选发行者提供的本地 `releases.json`。在线发行可把同一清单与两个文件放在同一 HTTPS 目录，在 `config.json` 设置 `update_catalog_url`。只从自己信任的发行者取得清单。配置了更新源后，启动时后台检查版本，有更新会改变按钮文字。可在更新窗口关闭此检查。用户确认安装后才下载文件。
+
+Mirror 酱为客户端和词库分别使用 `client_mirror` 和 `glossary_mirror`。只填写官方分配的参数。客户端请求完整的 `Foxo.exe`，确认后退出、替换并重启，旧 EXE 保存在 `.foxo-client-update/previous.exe`。现有配置、模型和词库继续可用。词库可请求全量或增量，支持增删改；程序验证 SHA-256 与 JSON 结构，并在 `data/.foxo-updates/previous.zip` 保留本次被替换的文件（包括自定义修改）。重启后使用新词库，安装意外中断时下次启动会恢复。
+
+本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.2.0 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
+
 ### 本地词库与备用翻译
 
 可选的本地日中词库使用 UTF-8 JSON 对象，键为日文原文，值为简体中文。将文件保存为 `data/local_glossaries/azur_promilia.json`，启用《蓝色星原》词库包并重启 Foxo。命中的词条直接在本地翻译。带数字占位符的词条按整行匹配，保留画面上的数值。
