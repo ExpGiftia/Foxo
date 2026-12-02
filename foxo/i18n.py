@@ -66,11 +66,13 @@ def tr(text, **kwargs):
 
 _TRANSLATIONS = {
     'PP-OCRv6 medium 日文专项（内置）': {'en': 'PP-OCRv6 medium Japanese UI (bundled)'},
-    '官方 PP-OCRv5 server': {'en': 'Official PP-OCRv5 server'},
+    'PP-OCRv5 server 日文专项（内置）': {'en': 'PP-OCRv5 server Japanese UI (bundled)'},
+    'PP-OCRv5 mobile（日文轻量）': {'en': 'PP-OCRv5 mobile (Japanese lightweight)'},
+    'PP-OCRv6 small（CPU 快速）': {'en': 'PP-OCRv6 small (fast CPU)'},
     '已内置': {'en': 'Bundled'},
     '需修复': {'en': 'Repair required'},
-    '内置 PP-OCRv6 日文专项模型缺失或损坏，请重新安装 Foxo 或选择官方 server。': {
-        'en': 'Bundled Japanese UI model missing or damaged. Reinstall Foxo or select the official server model.'
+    '内置模型缺失或损坏：{model}。请重新安装 Foxo 或选择其他模型。': {
+        'en': 'Missing or damaged bundled model: {model}. Reinstall Foxo or select another model.'
     },
     # ===== 品牌 / 通用 =====
     'Foxo': {'en': 'Foxo'},
@@ -762,7 +764,7 @@ _TRANSLATIONS = {
     '请填写百度云中转访问令牌': {'en': 'Enter the Baidu relay access token'},
     'Google Vision API Key（仅本次运行，也可设置 GOOGLE_VISION_API_KEY）': {'en': 'Google Vision API key (session only), or set GOOGLE_VISION_API_KEY'},
     '请在性能设置中填写 Google Vision API Key': {'en': 'Enter a Google Vision API key under Performance'},
-    '请在设置 → 性能中下载 PP-OCRv5 {variant} 模型': {'en': 'Download PP-OCRv5 {variant} in Settings → Performance.'},
+    '请在设置 → 性能中下载 {model}': {'en': 'Download {model} in Settings → Performance.'},
     '本地识别模型': {'en': 'Local recognition model'},
     '下载模型 ({size} MB)': {'en': 'Download ({size} MB)'},
     '已下载': {'en': 'Downloaded'},

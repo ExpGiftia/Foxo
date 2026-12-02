@@ -14,6 +14,7 @@ onnxrt_bins = collect_dynamic_libs('onnxruntime')
 release_files = [
     'foxo/component.dat',
     'foxo/ocr_assets/PP-OCRv6_medium_rec_ja_ui.onnx',
+    'foxo/ocr_assets/PP-OCRv5_server_rec_ja_ui.onnx',
     'foxo/ocr_assets/LICENSE-PaddleOCR.txt',
     'foxo/ocr_assets/NOTICE.txt',
     'assets/logo.png',

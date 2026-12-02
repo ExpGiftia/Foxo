@@ -2,6 +2,7 @@ import base64
 import hashlib
 import tempfile
 import unittest
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
@@ -15,28 +16,44 @@ from foxo.ui.settings_window import SettingsWindow
 
 
 class TestOcrOptions(unittest.TestCase):
-    def test_v5_download_rejects_corruption_and_reuses_verified_weights(self):
+    def test_optional_download_rejects_corruption_and_reuses_verified_weights(self):
         payload = b'valid test contents'
         response = MagicMock(status_code=200, headers={})
+        model = replace(ocr_models.RECOGNIZERS['mobile'], sha256=hashlib.sha256(payload).hexdigest())
         with tempfile.TemporaryDirectory() as folder, patch.dict(
-            ocr_models.V5_REC_SHA256, server=hashlib.sha256(payload).hexdigest()
+            ocr_models.RECOGNIZERS, mobile=model
         ), patch.object(ocr_models.requests, 'get', return_value=response) as get:
-            path = Path(folder, 'ch_PP-OCRv5_rec_server.onnx')
+            path = Path(folder, model.filename)
             path.write_bytes(b'previous contents')
             response.iter_content.return_value = [b'incomplete']
             with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
-                ocr_models.download_v5_rec_model(folder, variant='server')
+                ocr_models.download_v5_rec_model(folder, variant='mobile')
             self.assertEqual(path.read_bytes(), b'previous contents')
             response.iter_content.return_value = [payload]
-            self.assertEqual(ocr_models.download_v5_rec_model(folder, variant='server'), str(path))
+            self.assertEqual(ocr_models.download_v5_rec_model(folder, variant='mobile'), str(path))
             self.assertTrue(get.call_args.args[0].endswith('/' + path.name))
             get.reset_mock()
-            self.assertEqual(ocr_models.download_v5_rec_model(folder, variant='server'), str(path))
+            self.assertEqual(ocr_models.download_v5_rec_model(folder, variant='mobile'), str(path))
             get.assert_not_called()
             self.assertTrue(Path(ocr_models.download_v5_rec_model(folder, variant='ja_ui')).is_file())
             get.assert_not_called()
-            with patch.dict(config, ocr_rec_variant='server'):
+            with patch.dict(config, ocr_rec_variant='mobile'):
                 self.assertEqual(ocr_models.get_v5_rec_path(folder), str(path))
+
+    def test_server_uses_bundled_japanese_model_even_with_legacy_cache(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(ocr_models.requests, 'get') as get:
+            Path(folder, 'ch_PP-OCRv5_rec_server.onnx').write_bytes(b'legacy cache')
+            with patch.dict(config, ocr_rec_variant='server'):
+                path = Path(ocr_models.download_v5_rec_model(folder))
+            self.assertEqual(path.name, 'PP-OCRv5_server_rec_ja_ui.onnx')
+            self.assertEqual(path.parent.name, 'ocr_assets')
+            get.assert_not_called()
+
+    def test_cpu_preset_preserves_directml_preference(self):
+        with patch.dict(config, ocr_rec_variant='cpu_fast', use_directml=True):
+            self.assertFalse(ocr_models.directml_requested())
+            config['ocr_rec_variant'] = 'mobile'
+            self.assertTrue(ocr_models.directml_requested())
 
     def test_legacy_engine_always_migrates_to_local_v5(self):
         import json

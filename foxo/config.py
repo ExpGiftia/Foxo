@@ -7,6 +7,8 @@ import copy
 import shutil
 from urllib.parse import urlsplit
 
+from foxo.ocr_catalog import RECOGNIZERS
+
 # ============================================================
 # 路径常量（同时兼容源码运行与 PyInstaller 打包后的单文件 Foxo.exe）
 # ============================================================
@@ -227,7 +229,8 @@ def load_config():
                        for k in ('base_url', 'model', 'api_key')},
                 }
                 merged['ocr_engine'] = 'rapidocr_v5'
-                if merged.get('ocr_rec_variant') not in ('ja_ui', 'server'):
+                variant = merged.get('ocr_rec_variant')
+                if not isinstance(variant, str) or variant not in RECOGNIZERS:
                     merged['ocr_rec_variant'] = DEFAULT_CONFIG['ocr_rec_variant']
                 merged['language'] = 'zh'
                 merged['src_lang'] = 'ja'

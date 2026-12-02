@@ -6,3 +6,10 @@ Training used 4,932 synthetic Japanese UI line images; the encoder and character
 Sources: https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec
          https://github.com/RapidAI/RapidOCR
 See LICENSE-PaddleOCR.txt.
+
+PP-OCRv5 server Japanese UI recognizer
+Adapted from PaddleOCR PP-OCRv5_server_rec (Apache License 2.0) via RapidOCR's ONNX export.
+The CTC classification weights and biases were fine-tuned on synthetic Japanese game-menu lines.
+Sources: https://huggingface.co/PaddlePaddle/PP-OCRv5_server_rec
+         https://github.com/RapidAI/RapidOCR
+See LICENSE-PaddleOCR.txt.

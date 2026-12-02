@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 from foxo import ocr_cloud, worker
 from foxo.config import config
 from foxo.ocr_models import get_v5_rec_path, selected_v5_variant
+from foxo.ocr_catalog import RECOGNIZERS
 
 
 LABELS = ('ゲームに戻る', 'キャラクター', '設定', 'スタミナ 120/180', '報酬を受け取る')
@@ -42,7 +43,7 @@ def measure(name, recognize, repeats):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cloud', action='store_true', help='Send the synthetic menu to Google Vision once.')
-    parser.add_argument('--model', choices=('ja_ui', 'server'), default=selected_v5_variant())
+    parser.add_argument('--model', choices=RECOGNIZERS, default=selected_v5_variant())
     parser.add_argument('--cpu', action='store_true', help='Disable DirectML for this benchmark only.')
     args = parser.parse_args()
     config['ocr_rec_variant'] = args.model
@@ -52,7 +53,7 @@ def main():
     if args.cloud and not key:
         parser.error('--cloud requires GOOGLE_VISION_API_KEY')
     img = sample_menu()
-    label = 'PP-OCRv6 medium JA' if args.model == 'ja_ui' else 'PP-OCRv5 server'
+    label = RECOGNIZERS[args.model].filename
     if get_v5_rec_path():
         measure(f'{label}', lambda: worker._run_ocr_on_image(
             img, 'ja', 'window', use_multi_scale=config.get('enable_multi_scale', True))[0], 5)

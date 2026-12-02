@@ -54,9 +54,15 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
             self.addCleanup(panel.close)
             panel._switch_tab('perf')
             selector = panel._ocr_model_selector
+            self.assertEqual(selector.count(), 4)
+            for key, size in [('cpu_fast', '21.2'), ('mobile', '16.6')]:
+                selector.setCurrentIndex(selector.findData(key))
+                self.assertEqual(config_mod.load_config()['ocr_rec_variant'], key)
+                self.assertIn(size, panel._ocr_model_btn.text())
+                self.assertTrue(panel._ocr_model_btn.isEnabled())
             selector.setCurrentIndex(selector.findData('server'))
             self.assertEqual(config_mod.load_config()['ocr_rec_variant'], 'server')
-            self.assertIn('84.6', panel._ocr_model_btn.text())
+            self.assertFalse(panel._ocr_model_btn.isEnabled())
             panel._switch_tab('provider')
             panel._switch_tab('perf')
             self.assertEqual(panel._ocr_model_selector.currentData(), 'server')

@@ -87,7 +87,7 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 
 - **OS**: Windows 10 (2004+) / Windows 11
 - **Python**: 3.9+ (when running from source)
-- The Japanese UI model is included. Select the optional official server model in **Settings → Performance**. CPU inference works with the standard dependencies. DirectML GPU acceleration is optional.
+- Select a bundled Japanese UI recognizer or download a lightweight model in **Settings → Performance**. CPU inference works with the standard dependencies. DirectML GPU acceleration is optional.
 
 ### Run from Source
 
@@ -114,13 +114,22 @@ python -m foxo
 
 ### Japanese menu OCR
 
-The bundled **PP-OCRv6 medium Japanese UI recognizer** is the default. Under **Settings → Performance**, select the official PP-OCRv5 server (84.6 MB) for comparison. Download it once or reuse existing verified weights. Both models are SHA-256 verified and only the selected recognizer is loaded. On Windows, enable **DirectML GPU OCR** with the optional DirectML runtime to use the default Windows DirectX adapter (index 0), such as an NVIDIA GeForce. CPU inference is also available. Recognition is local. Online translation providers such as MyMemory receive the recognized text. [v6 medium model card](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec) · [Server model card](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_rec) · [PaddleOCR evaluation](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/pipeline_usage/OCR.en.md) · [RapidOCR model catalog](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml) · [DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
+Choose a local text recognizer under **Settings → Performance**. Foxo verifies its SHA-256 and loads one recognizer at a time.
+
+| Model | Availability | Use |
+|---|---|---|
+| PP-OCRv6 medium Japanese UI | Bundled, default | Japanese game menus and buttons |
+| PP-OCRv6 small | 21.2 MB download | Fast CPU mode. Selecting another model restores your GPU preference. |
+| PP-OCRv5 mobile | 16.6 MB download or verified local cache | Official lightweight recognizer with Japanese and DirectML support |
+| PP-OCRv5 server Japanese UI | Bundled | Alternative for Japanese menus. Existing server selections use these fine-tuned weights. |
+
+On Windows, enable **DirectML GPU OCR** with the optional DirectML runtime to use the default Windows DirectX adapter (index 0), such as an NVIDIA GeForce. CPU inference is also available. Recognition is local. Online translation providers such as MyMemory receive the recognized text. [v6 medium model card](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec) · [Server model card](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_rec) · [PaddleOCR evaluation](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/pipeline_usage/OCR.en.md) · [RapidOCR model catalog](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml) · [DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
 
 **Optional online OCR** is off by default. Enable the Google Vision F8 option under Performance and enter a key for a project with Cloud Vision enabled. The field keeps the key in memory for the current session. Alternatively, set `GOOGLE_VISION_API_KEY` before launch. During translation, F8 or the tray refresh command sends one screenshot of the current capture area to Google. Fullscreen sends the screen; window and region modes send their screen rectangle, including any overlapping content. Automatic updates and F7 use local OCR. Results use the existing glossary and translation provider. Usage above the free tier is billed per image. [OCR API](https://docs.cloud.google.com/vision/docs/ocr) · [Pricing](https://cloud.google.com/vision/pricing)
 
 **Baidu AI Cloud** is an alternative for manual Japanese OCR. F8 sends the current capture to Baidu through your HTTPS relay. Set the full relay URL in `FOXO_BAIDU_RELAY_URL` and enter the relay token under Performance or set `FOXO_BAIDU_RELAY_TOKEN`. Only the server holds the Baidu application credentials. [Relay setup](deploy/baidu_ocr/README.md)
 
-Run `python -m tests.benchmark_jp_menu` to measure local recognition accuracy and latency on five synthetic menu labels. Use `--model server` or `--model ja_ui` to compare the bundled and downloaded models. The benchmark prints the active recognition provider. Add `--cpu` to measure CPU execution. With the environment variable set, add `--cloud` to send that same generated image once and measure Google Vision latency including the network round trip.
+Run `python -m tests.benchmark_jp_menu` to measure local recognition accuracy and latency on five synthetic menu labels. Use `--model` with `ja_ui`, `cpu_fast`, `mobile`, or `server` to compare recognizers. The benchmark prints the active recognition provider. Add `--cpu` to measure CPU execution. With the environment variable set, add `--cloud` to send that same generated image once and measure Google Vision latency including the network round trip.
 
 ### Recommended In-Game Setup
 

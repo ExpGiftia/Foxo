@@ -43,6 +43,7 @@ foxo = [
     "_controls.pyd",
     "component.dat",
     'ocr_assets/PP-OCRv6_medium_rec_ja_ui.onnx',
+    'ocr_assets/PP-OCRv5_server_rec_ja_ui.onnx',
     'ocr_assets/LICENSE-PaddleOCR.txt',
     'ocr_assets/NOTICE.txt',
     "../data/game_dict.json",

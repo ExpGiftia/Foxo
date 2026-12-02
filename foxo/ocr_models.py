@@ -7,19 +7,26 @@ from functools import lru_cache
 import requests
 
 from foxo import config as _config_mod
+from foxo.i18n import tr
+from foxo.ocr_catalog import RECOGNIZERS
 
-V5_REC_BASE_URL = (
-    'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/'
-)
-# RapidAI's pinned ONNX exports contain the PaddleOCR recognition dictionary.
-V5_REC_SHA256 = {
-    'ja_ui': 'abbb15537320a055c2779fda9a71b7ec2def2bc968afbc8957ef77e1023ec61a',
-    'server': 'e09385400eaaaef34ceff54aeb7c4f0f1fe014c27fa8b9905d4709b65746562a',
-}
+REC_BASE_URL = 'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx'
 
 
 def selected_v5_variant():
     return _config_mod.config.get('ocr_rec_variant', _config_mod.DEFAULT_CONFIG['ocr_rec_variant'])
+
+
+def directml_requested(variant=None):
+    variant = variant or selected_v5_variant()
+    return variant != 'cpu_fast' and bool(_config_mod.config.get('use_directml', True))
+
+
+def model_unavailable_message(variant):
+    model = RECOGNIZERS[variant]
+    if model.download_series:
+        return tr('请在设置 → 性能中下载 {model}', model=tr(model.label))
+    return tr('内置模型缺失或损坏：{model}。请重新安装 Foxo 或选择其他模型。', model=tr(model.label))
 
 
 def is_directml_available() -> bool:
@@ -48,14 +55,15 @@ def _sha256(path, mtime_ns, size):
 
 def get_v5_rec_path(dest_dir=None, *, variant=None):
     variant = variant or selected_v5_variant()
-    expected_hash = V5_REC_SHA256[variant]
-    if variant == 'ja_ui':
-        path = os.path.join(os.path.dirname(__file__), 'ocr_assets', 'PP-OCRv6_medium_rec_ja_ui.onnx')
+    model = RECOGNIZERS[variant]
+    if model.download_series:
+        folder = dest_dir or get_ocr_models_dir()
     else:
-        path = os.path.join(dest_dir or get_ocr_models_dir(), f'ch_PP-OCRv5_rec_{variant}.onnx')
+        folder = os.path.join(os.path.dirname(__file__), 'ocr_assets')
+    path = os.path.join(folder, model.filename)
     try:
         stat = os.stat(path)
-        if _sha256(path, stat.st_mtime_ns, stat.st_size) == expected_hash:
+        if _sha256(path, stat.st_mtime_ns, stat.st_size) == model.sha256:
             return path
     except OSError:
         pass
@@ -65,17 +73,18 @@ def get_v5_rec_path(dest_dir=None, *, variant=None):
 def download_v5_rec_model(dest_dir=None, progress_cb=None, cancel_event=None, timeout=45, *, variant=None):
     variant = variant or selected_v5_variant()
     folder = dest_dir or get_ocr_models_dir()
-    os.makedirs(folder, exist_ok=True)
     existing = get_v5_rec_path(folder, variant=variant)
     if existing:
         return existing
-    if variant == 'ja_ui':
-        raise RuntimeError('内置 PP-OCRv6 日文专项模型缺失或损坏，请重新安装 Foxo 或选择官方 server。')
-    name = f'ch_PP-OCRv5_rec_{variant}.onnx'
+    model = RECOGNIZERS[variant]
+    if not model.download_series:
+        raise RuntimeError(model_unavailable_message(variant))
+    os.makedirs(folder, exist_ok=True)
+    url = f'{REC_BASE_URL}/{model.download_series}/rec/{model.filename}'
     return _download_with_mirrors(
-        (V5_REC_BASE_URL + name,), os.path.join(folder, name),
+        (url,), os.path.join(folder, model.filename),
         progress_cb=progress_cb, cancel_event=cancel_event, timeout=timeout,
-        expected_sha256=V5_REC_SHA256[variant],
+        expected_sha256=model.sha256,
     )
 
 

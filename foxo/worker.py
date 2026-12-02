@@ -59,7 +59,8 @@ try:
 except ImportError:
     _HAS_ADV_OCR = False
 
-from foxo.ocr_models import get_v5_rec_path, is_directml_available, selected_v5_variant
+from foxo.ocr_models import (directml_requested, get_v5_rec_path, is_directml_available,
+                             model_unavailable_message, selected_v5_variant)
 
 _ocr_lock = threading.RLock()
 
@@ -100,15 +101,14 @@ def _patch_ort_for_cpu():
         from rapidocr_onnxruntime import utils as rapid_utils
         from onnxruntime import (
             InferenceSession, SessionOptions, GraphOptimizationLevel,
-            ExecutionMode, get_available_providers,
+            ExecutionMode,
         )
 
         _OrigSession = rapid_utils.OrtInferSession
 
         class _OptimizedSession:
             def __init__(self, cfg):
-                avail_providers = get_available_providers() or ()
-                use_dml = bool(config.get('use_directml', True)) and ('DmlExecutionProvider' in avail_providers)
+                use_dml = cfg.get('use_dml', False)
                 self._verify_model(cfg.get('model_path'))
                 self.session = None
 
@@ -907,16 +907,18 @@ def reset_ocr_engine():
 
 def _get_ocr():
     with _ocr_lock:
-        use_dml = bool(config.get('use_directml', True)) and is_directml_available()
-        model_path = get_v5_rec_path()
+        variant = selected_v5_variant()
+        use_dml = directml_requested(variant) and is_directml_available()
+        model_path = get_v5_rec_path(variant=variant)
         if not model_path:
-            if selected_v5_variant() == 'ja_ui':
-                raise RuntimeError('内置 PP-OCRv6 日文专项模型缺失或损坏，请重新安装 Foxo 或选择官方 server。')
-            raise RuntimeError(f'请在设置 → 性能中下载 PP-OCRv5 {selected_v5_variant()} 模型')
+            raise RuntimeError(model_unavailable_message(variant))
         sig = (use_dml, model_path)
         if _state.ocr_model is None or _state.ocr_model_sig != sig:
             from rapidocr_onnxruntime import RapidOCR
-            _state.ocr_model = RapidOCR(use_cls=False, print_verbose=False, rec_model_path=model_path)
+            _state.ocr_model = RapidOCR(
+                use_cls=False, print_verbose=False, rec_model_path=model_path,
+                det_use_dml=use_dml, cls_use_dml=use_dml, rec_use_dml=use_dml,
+            )
             model = _state.ocr_model
             for attr in ('use_cls', 'use_angle_cls'):
                 try:

@@ -26,7 +26,9 @@ from foxo.config import (
     AUTHOR_NAME, backup_api_error,
 )
 from foxo.ocr_baidu import BaiduRelay
-from foxo.ocr_models import download_v5_rec_model, get_v5_rec_path, is_directml_available, selected_v5_variant
+from foxo.ocr_catalog import RECOGNIZERS
+from foxo.ocr_models import (directml_requested, download_v5_rec_model, get_v5_rec_path,
+                             is_directml_available, model_unavailable_message, selected_v5_variant)
 from foxo.i18n import tr
 from foxo.translation import (
     PROVIDERS, translate_pool, fetch_ai_models,
@@ -1859,8 +1861,8 @@ class SettingsPanel(QFrame):
 
         selector = QComboBox()
         selector.setAccessibleName(tr('本地识别模型'))
-        selector.addItem(tr('PP-OCRv6 medium 日文专项（内置）'), 'ja_ui')
-        selector.addItem(tr('官方 PP-OCRv5 server'), 'server')
+        for variant, model in RECOGNIZERS.items():
+            selector.addItem(tr(model.label), variant)
         selector.setCurrentIndex(selector.findData(selected_v5_variant()))
         selector.currentIndexChanged.connect(lambda: self._on_ocr_model_change(selector.currentData()))
         self._ocr_model_selector = selector
@@ -1893,7 +1895,9 @@ class SettingsPanel(QFrame):
         btn = getattr(self, '_ocr_model_btn', None)
         if lbl is None or btn is None:
             return
-        use_dml = _DIRECTML_AVAILABLE and config.get('use_directml', True)
+        variant = selected_v5_variant()
+        model = RECOGNIZERS[variant]
+        use_dml = _DIRECTML_AVAILABLE and directml_requested()
         dml_txt = tr('DirectML GPU 已就绪') if use_dml else tr('DirectML 未启用（CPU 模式）')
         downloading = _is_thread_running(self._ocr_model_download_thread)
         self._ocr_model_selector.setEnabled(not downloading)
@@ -1901,10 +1905,10 @@ class SettingsPanel(QFrame):
         if ready:
             lbl.setText(f'{dml_txt}  ·  ' + tr('模型已就绪'))
             lbl.setStyleSheet('color: #059669; background: transparent; border: none;')
-            btn.setText(tr('已内置') if selected_v5_variant() == 'ja_ui' else tr('已下载'))
+            btn.setText(tr('已下载') if model.download_series else tr('已内置'))
             btn.setEnabled(False)
-        elif selected_v5_variant() == 'ja_ui':
-            lbl.setText(tr('内置 PP-OCRv6 日文专项模型缺失或损坏，请重新安装 Foxo 或选择官方 server。'))
+        elif not model.download_series:
+            lbl.setText(model_unavailable_message(variant))
             btn.setEnabled(False)
             btn.setText(tr('需修复'))
         else:
@@ -1914,7 +1918,7 @@ class SettingsPanel(QFrame):
                 btn.setText(tr('下载中...'))
                 btn.setEnabled(False)
             else:
-                btn.setText(tr('下载模型 ({size} MB)', size='84.6'))
+                btn.setText(tr('下载模型 ({size} MB)', size=model.download_mb))
                 btn.setEnabled(True)
 
     def _on_download_ocr_model_clicked(self):
@@ -3698,8 +3702,7 @@ class SettingsWindow(QWidget):
 
     def start_translation(self):
         if not get_v5_rec_path():
-            self.status_label.setText(tr('内置 PP-OCRv6 日文专项模型缺失或损坏，请重新安装 Foxo 或选择官方 server。')
-                                      if selected_v5_variant() == 'ja_ui' else tr('请在设置 → 性能中下载 PP-OCRv5 {variant} 模型', variant='server'))
+            self.status_label.setText(model_unavailable_message(selected_v5_variant()))
             if not self.isVisible():
                 self.restore_from_tray()
             return

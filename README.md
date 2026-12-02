@@ -114,13 +114,22 @@ python -m foxo
 
 ### 日文菜单 OCR
 
-默认使用随包提供的 **PP-OCRv6 medium 日文专项模型**。可在 **设置 → 性能** 手动切换到官方 PP-OCRv5 server（84.6 MB），首次使用备选时下载。已有官方 server 权重可直接复用。两种模型均校验 SHA-256，每次只加载所选模型。Windows 安装可选 DirectML 运行时并开启「显卡加速 OCR (DirectML)」后，将使用 Windows 的默认 DirectX 适配器（编号 0）。在双显卡机器上可用基准工具确认识别后端。也可关闭加速使用 CPU。图片识别在本机完成，MyMemory 等在线翻译源仍会接收识别出的文字。[v6 medium 模型卡](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec) · [server 模型卡](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_rec) · [飞桨官方评测](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/pipeline_usage/OCR.md) · [RapidOCR 模型清单](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml) · [DirectML 说明](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
+在 **设置 → 性能** 选择本地文字识别模型。Foxo 每次加载一个识别模型，并校验其 SHA-256。
+
+| 模型 | 获取方式 | 用途 |
+|---|---|---|
+| PP-OCRv6 medium 日文专项 | 内置，默认 | 日文游戏菜单与按钮 |
+| PP-OCRv6 small | 下载 21.2 MB | CPU 快速模式。固定使用 CPU，切换其他模型后恢复原有显卡偏好。 |
+| PP-OCRv5 mobile | 下载 16.6 MB，可复用本机缓存 | 支持日文的官方轻量模型，可使用 DirectML。 |
+| PP-OCRv5 server 日文专项 | 内置 | 日文菜单备选。旧配置选择 server 时也会加载此特化权重。 |
+
+Windows 安装可选 DirectML 运行时并开启「显卡加速 OCR (DirectML)」后，将使用 Windows 的默认 DirectX 适配器（编号 0）。在双显卡机器上可用基准工具确认识别后端。也可关闭加速使用 CPU。图片识别在本机完成，MyMemory 等在线翻译源仍会接收识别出的文字。[v6 medium 模型卡](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec) · [server 模型卡](https://huggingface.co/PaddlePaddle/PP-OCRv5_server_rec) · [飞桨官方评测](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/pipeline_usage/OCR.md) · [RapidOCR 模型清单](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml) · [DirectML 说明](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
 
 **在线复核（默认关闭）**：如果本地 OCR 漏字，可在性能页启用 Google Vision 并填写已启用 Cloud Vision API 的密钥。输入框仅在本次运行保存，也可在启动前设置 `GOOGLE_VISION_API_KEY`。翻译运行时按 **F8** 或在托盘选「强制刷新画面」，每次向 Google 发送当前捕获范围的一张截图：全屏模式发整屏，窗口或选区模式发送对应的屏幕区域，可能包含遮挡它的内容。普通刷新和 F7 恢复只使用本地 OCR。识别结果进入原有词库与翻译流程。服务按图计费，超出免费额度会产生费用。[接口说明](https://docs.cloud.google.com/vision/docs/ocr) · [价格](https://cloud.google.com/vision/pricing)
 
 **百度智能云备选**使用日语高精度含位置接口。选择后，F8 将当前捕获范围经自有 HTTPS 中转发送至百度；百度应用凭据由中转持有。初次使用需配置中转地址和独立令牌。[部署与设置](deploy/baidu_ocr/README.md)
 
-运行 `python -m tests.benchmark_jp_menu` 可用内置合成菜单测量本地识别耗时和五行文字的命中数。用 `--model server` 或 `--model ja_ui` 对比内置模型与已下载的官方模型，输出含实际识别后端。加 `--cpu` 可测量 CPU 耗时。配置环境变量后，加 `--cloud` 会向 Google 发送一次相同的合成图，测量含网络往返的耗时。
+运行 `python -m tests.benchmark_jp_menu` 可用内置合成菜单测量本地识别耗时和五行文字的命中数。用 `--model` 指定 `ja_ui`、`cpu_fast`、`mobile` 或 `server`，输出含实际识别后端。加 `--cpu` 可测量 CPU 耗时。配置环境变量后，加 `--cloud` 会向 Google 发送一次相同的合成图，测量含网络往返的耗时。
 
 ### 游戏内推荐配置流程
 
