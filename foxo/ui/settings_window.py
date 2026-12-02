@@ -80,6 +80,8 @@ try:
         is_directml_available,
         is_japan_rec_model_ready,
         download_japan_rec_model,
+        download_v5_rec_model,
+        get_v5_rec_path,
     )
     _DIRECTML_AVAILABLE = is_directml_available()
 except ImportError:
@@ -88,8 +90,13 @@ except ImportError:
     def is_japan_rec_model_ready():
         return False
 
+    def get_v5_rec_path():
+        return None
+
     def download_japan_rec_model(*_a, **_kw):
         raise RuntimeError('ocr_models module missing')
+
+    download_v5_rec_model = download_japan_rec_model
 
 
 # ============================================================
@@ -1298,13 +1305,14 @@ class _UpdateDownloadThread(QThread):
 
 
 class _OcrModelDownloadThread(QThread):
-    """后台线程流式下载日文 PP-OCRv4 轻量识别模型，避免阻塞 Qt 主线程"""
+    """后台线程流式下载所选的识别模型，避免阻塞 Qt 主线程"""
     progress = Signal(int, int)
     finished_ok = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, use_v5, parent=None):
         super().__init__(parent)
+        self.use_v5 = use_v5
         self._cancel_event = threading.Event()
 
     def cancel(self):
@@ -1312,10 +1320,11 @@ class _OcrModelDownloadThread(QThread):
 
     def run(self):
         try:
-            onnx_path, _ = download_japan_rec_model(
-                progress_cb=lambda done, total: self.progress.emit(int(done), int(total)),
-                cancel_event=self._cancel_event,
-            )
+            progress = self.progress.emit
+            if self.use_v5:
+                onnx_path = download_v5_rec_model(progress_cb=progress, cancel_event=self._cancel_event)
+            else:
+                onnx_path, _ = download_japan_rec_model(progress_cb=progress, cancel_event=self._cancel_event)
             self.finished_ok.emit(str(onnx_path))
         except Exception as e:
             self.failed.emit(str(e))
@@ -1330,6 +1339,7 @@ class SettingsPanel(QFrame):
         super().__init__(parent)
         self._on_back_callback = on_back
         self._logo_icon = logo_icon
+        self.cloud_ocr_key = ''
         self._model_fetch_thread = None
         self._model_fetch_token = 0
         self._retiring_threads = set()
@@ -2493,6 +2503,7 @@ class SettingsPanel(QFrame):
         save_config(config)
         reset_ocr_engine()
         reset_dedup_state()
+        self._refresh_ocr_gpu_model_bar()
 
     def _add_ocr_gpu_model_bar(self, target_layout):
         """在引擎选择下方展示 DirectML 显卡加速与日文 PP-OCRv4 轻量模型状态及下载入口"""
@@ -2514,7 +2525,7 @@ class SettingsPanel(QFrame):
         self._ocr_model_btn = AnimatedSecondaryButton(tr('下载日文模型 (9.3MB)'), variant='outline', radius=8)
         self._ocr_model_btn.setFont(ui_font(9.2, QFont.Bold))
         self._ocr_model_btn.setFixedHeight(30)
-        self._ocr_model_btn.clicked.connect(self._on_download_jp_model_clicked)
+        self._ocr_model_btn.clicked.connect(self._on_download_ocr_model_clicked)
         bar_lay.addWidget(self._ocr_model_btn, 0, Qt.AlignVCenter)
 
         target_layout.addWidget(bar)
@@ -2526,57 +2537,62 @@ class SettingsPanel(QFrame):
         if lbl is None or btn is None:
             return
         dml_txt = tr('DirectML GPU 已就绪') if _DIRECTML_AVAILABLE else tr('DirectML 未启用（CPU 模式）')
-        ready = is_japan_rec_model_ready()
+        use_v5 = config.get('ocr_engine') == 'rapidocr_v5'
+        ready = bool(get_v5_rec_path()) if use_v5 else is_japan_rec_model_ready()
         if ready:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('日文 PP-OCRv4 模型：已就绪'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：已就绪' if use_v5 else '日文 PP-OCRv4 模型：已就绪'))
             lbl.setStyleSheet('color: #059669; background: transparent; border: none;')
-            btn.setText(tr('日文模型已就绪'))
+            btn.setText(tr('PP-OCRv5 mobile' if use_v5 else '日文模型已就绪'))
             btn.setEnabled(False)
         else:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('日文 PP-OCRv4 模型：未下载'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：未下载' if use_v5 else '日文 PP-OCRv4 模型：未下载'))
             lbl.setStyleSheet('color: #78716C; background: transparent; border: none;')
             downloading = _is_thread_running(self._ocr_model_download_thread)
             if downloading:
                 btn.setText(tr('下载中...'))
                 btn.setEnabled(False)
             else:
-                btn.setText(tr('下载日文模型 (9.3MB)'))
+                btn.setText(tr('下载 v5 模型 (16.6 MB)' if use_v5 else '下载日文模型 (9.3MB)'))
                 btn.setEnabled(True)
 
-    def _on_download_jp_model_clicked(self):
+    def _on_download_ocr_model_clicked(self):
         if _is_thread_running(self._ocr_model_download_thread):
             return
         btn = getattr(self, '_ocr_model_btn', None)
         lbl = getattr(self, '_ocr_model_status_label', None)
+        use_v5 = config.get('ocr_engine') == 'rapidocr_v5'
         if btn is not None:
             btn.setEnabled(False)
             btn.setText(tr('下载中...'))
         if lbl is not None:
-            lbl.setText(tr('正在下载日文 PP-OCRv4 轻量识别模型...'))
+            lbl.setText(tr('正在下载 OCR 模型...'))
             lbl.setStyleSheet('color: #B55E31; background: transparent; border: none;')
 
-        worker = _OcrModelDownloadThread(parent=self)
+        worker = _OcrModelDownloadThread(use_v5, parent=self)
         self._ocr_model_download_thread = worker
 
         def _on_prog(done, total):
             cur_lbl = getattr(self, '_ocr_model_status_label', None)
-            if cur_lbl is None:
+            if cur_lbl is None or use_v5 != (config.get('ocr_engine') == 'rapidocr_v5'):
                 return
             if total > 0:
                 pct = min(100, int(done * 100 / total))
-                cur_lbl.setText(tr('正在下载日文 PP-OCRv4 模型... {pct}%', pct=pct))
+                cur_lbl.setText(tr('正在下载 OCR 模型... {pct}%', pct=pct))
             else:
                 mb = done / (1024.0 * 1024.0)
-                cur_lbl.setText(tr('正在下载日文 PP-OCRv4 模型... {mb:.1f}MB', mb=mb))
+                cur_lbl.setText(tr('正在下载 OCR 模型... {mb:.1f}MB', mb=mb))
 
         def _on_ok(_path):
-            config['ocr_rapid_jp_model'] = True
-            save_config(config)
+            if not use_v5:
+                config['ocr_rapid_jp_model'] = True
+                save_config(config)
             reset_ocr_engine()
             reset_dedup_state()
             self._refresh_ocr_gpu_model_bar()
 
         def _on_fail(err):
+            if use_v5 != (config.get('ocr_engine') == 'rapidocr_v5'):
+                return
             cur_lbl = getattr(self, '_ocr_model_status_label', None)
             cur_btn = getattr(self, '_ocr_model_btn', None)
             if cur_lbl is not None:
@@ -2590,6 +2606,8 @@ class SettingsPanel(QFrame):
             self._retiring_threads.discard(w)
             if self._ocr_model_download_thread is w:
                 self._ocr_model_download_thread = None
+                if use_v5 != (config.get('ocr_engine') == 'rapidocr_v5'):
+                    self._refresh_ocr_gpu_model_bar()
             w.deleteLater()
 
         worker.progress.connect(_on_prog)
@@ -2601,22 +2619,24 @@ class SettingsPanel(QFrame):
     def _add_engine_selectors(self, target_layout):
         """添加 OCR 引擎与截图引擎单选组"""
         # OCR 引擎选择（紧凑命名，防止撑宽卡片裁切右侧滑条数值）
-        ocr_row = QHBoxLayout()
+        ocr_row = QGridLayout()
         ocr_row.setSpacing(10)
         ocr_lbl = QLabel(tr('OCR 引擎'))
         ocr_lbl.setFont(ui_font(10.0, QFont.Medium))
         ocr_lbl.setStyleSheet('color: #44403C;')
         ocr_lbl.setMinimumWidth(94)
         ocr_lbl.setMaximumWidth(94)
-        ocr_row.addWidget(ocr_lbl)
+        ocr_row.addWidget(ocr_lbl, 0, 0, 2, 1)
         self._ocr_engine_group = QButtonGroup(self)
         self._ocr_engine_group.setExclusive(True)
         cur_ocr = config.get('ocr_engine', 'auto')
-        for key, name, tip in (
+        choices = (
             ('auto', tr('自动推荐'), tr('具备显卡加速与日文模型时自动优先 RapidOCR GPU，否则优先 WinRT 原生 OCR')),
             ('winrt', tr('Windows 原生'), tr('仅使用系统 WinRT OCR，零显存占用')),
             ('rapidocr', tr('RapidOCR (日文/GPU)'), tr('使用 RapidOCR 本地推理，开启显卡加速与日文模型时抗描边准确度最高')),
-        ):
+            ('rapidocr_v5', 'PP-OCRv5 mobile', tr('本地识别日文菜单，首次使用需下载模型')),
+        )
+        for i, (key, name, tip) in enumerate(choices):
             rb = QRadioButton(name)
             rb.setToolTip(tip)
             rb.setFont(ui_font(10.0, QFont.Medium))
@@ -2626,8 +2646,8 @@ class SettingsPanel(QFrame):
                 rb.setChecked(cur_ocr == key)
             rb.toggled.connect(lambda checked, k=key: self._on_ocr_engine_changed(k, checked))
             self._ocr_engine_group.addButton(rb)
-            ocr_row.addWidget(rb)
-        ocr_row.addStretch()
+            ocr_row.addWidget(rb, i // 2, 1 + i % 2)
+        ocr_row.setColumnStretch(3, 1)
         target_layout.addLayout(ocr_row)
 
         # 截图引擎选择（单选）
@@ -2658,6 +2678,24 @@ class SettingsPanel(QFrame):
         target_layout.addLayout(cap_row)
 
         self._add_ocr_gpu_model_bar(target_layout)
+        cloud_check = QCheckBox(tr('F8 在线复核：上传截图至 Google Vision'))
+        enabled = bool(config.get('cloud_ocr_on_refresh', False))
+        cloud_check.setChecked(enabled)
+        target_layout.addWidget(cloud_check)
+        key_edit = QLineEdit(self.cloud_ocr_key)
+        key_edit.setEchoMode(QLineEdit.Password)
+        key_edit.setPlaceholderText(tr('Google Vision API Key（仅本次运行，也可设置 GOOGLE_VISION_API_KEY）'))
+        key_edit.setVisible(enabled)
+        target_layout.addWidget(key_edit)
+
+        def toggle_cloud(checked):
+            config['cloud_ocr_on_refresh'] = checked
+            key_edit.setVisible(checked)
+            save_config(config)
+
+        key_edit.textChanged.connect(lambda value: setattr(self, 'cloud_ocr_key', value.strip()))
+        cloud_check.toggled.connect(toggle_cloud)
+
 
     def _build_perf_tab(self):
         c = self.content_container
@@ -5050,12 +5088,20 @@ class SettingsWindow(QWidget):
         self.overlay.set_user_hidden(new_hidden)
         if not new_hidden:
             # 恢复显示后立刻刷新一次当前画面
-            self.force_refresh_translation()
+            self.force_refresh_translation(allow_cloud=False)
 
-    def force_refresh_translation(self):
+    def force_refresh_translation(self, *, allow_cloud=True):
         """F8 立即强制刷新当前画面翻译（运行中抢占打断旧任务）"""
         if not self.running:
             return
+        cloud_key = None
+        if allow_cloud and config.get('cloud_ocr_on_refresh', False):
+            if self.worker and self.worker.isRunning() and self.worker.cloud_ocr_key:
+                return
+            cloud_key = self.settings_panel.cloud_ocr_key or os.environ.get('GOOGLE_VISION_API_KEY', '').strip()
+            if not cloud_key:
+                self.on_error(tr('请在性能设置中填写 Google Vision API Key'))
+                return
         if self.overlay.is_user_hidden():
             self.overlay.set_user_hidden(False)
         self._last_frame_hash = None
@@ -5063,7 +5109,7 @@ class SettingsWindow(QWidget):
         self._last_dispatch_ts = 0.0
         if self.worker and self.worker.isRunning():
             self._abort_active_worker()
-        self.dispatch_worker(force_refresh=True)
+        self.dispatch_worker(force_refresh=True, cloud_ocr_key=cloud_key)
 
     def toggle_translation(self):
         config['src_lang'] = 'ja'
@@ -5176,14 +5222,14 @@ class SettingsWindow(QWidget):
         except Exception:
             pass
 
-    def dispatch_worker(self, force_refresh=False, initial_frame=None):
+    def dispatch_worker(self, force_refresh=False, initial_frame=None, cloud_ocr_key=None):
         if self.worker and self.worker.isRunning():
             return
         self._recheck_pending = False
         provider = self.settings_panel.current_provider
         worker = TranslationWorker(
             'ja', 'zh-CN', mode=self.mode,
-            target_hwnd=self.target_hwnd, target_pid=self.target_pid,
+            target_hwnd=self.target_hwnd, target_pid=self.target_pid, cloud_ocr_key=cloud_ocr_key,
             region=self.region, provider=provider,
             force_refresh=force_refresh,
             initial_frame=initial_frame,

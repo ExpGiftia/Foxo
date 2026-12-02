@@ -1,9 +1,20 @@
 """OCR 模型与显卡加速管理：DirectML 检测及日文 PP-OCRv4 轻量模型按需下载与解析"""
 
+import hashlib
 import os
+import tempfile
+from functools import lru_cache
 import requests
 
 from foxo import config as _config_mod
+
+V5_REC_NAME = 'ch_PP-OCRv5_rec_mobile.onnx'
+V5_REC_URL = (
+    'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/'
+    'onnx/PP-OCRv5/rec/' + V5_REC_NAME
+)
+V5_REC_SHA256 = '5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5'
+
 
 JAPAN_REC_ONNX_NAME = 'japan_PP-OCRv4_rec_mobile.onnx'
 JAPAN_REC_DICT_NAME = 'japan_dict.txt'
@@ -74,13 +85,48 @@ def _onnx_has_character_meta(onnx_path: str) -> bool:
         return False
 
 
-def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, cancel_event=None, timeout=45):
+@lru_cache(maxsize=8)
+def _sha256(path, mtime_ns, size):
+    # Workers check readiness on each frame. Rehash only after a file change.
+    digest = hashlib.sha256()
+    with open(path, 'rb') as model:
+        for block in iter(lambda: model.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def get_v5_rec_path(dest_dir=None):
+    path = os.path.join(dest_dir or get_ocr_models_dir(), V5_REC_NAME)
+    try:
+        stat = os.stat(path)
+        if _sha256(path, stat.st_mtime_ns, stat.st_size) == V5_REC_SHA256:
+            return path
+    except OSError:
+        pass
+    return None
+
+
+def download_v5_rec_model(dest_dir=None, progress_cb=None, cancel_event=None, timeout=45):
+    folder = dest_dir or get_ocr_models_dir()
+    os.makedirs(folder, exist_ok=True)
+    existing = get_v5_rec_path(folder)
+    if existing:
+        return existing
+    return _download_with_mirrors(
+        (V5_REC_URL,), os.path.join(folder, V5_REC_NAME),
+        progress_cb=progress_cb, cancel_event=cancel_event, timeout=timeout,
+        expected_sha256=V5_REC_SHA256,
+    )
+
+
+def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, cancel_event=None,
+                           timeout=45, expected_sha256=None):
     """按镜像列表顺序流式下载到临时文件并校验最小体积后原子替换"""
-    tmp_path = target_path + '.tmp'
     last_err = None
     for url in urls:
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError('下载已取消')
+        tmp_path = None
         resp = None
         try:
             resp = requests.get(url, stream=True, timeout=timeout, allow_redirects=True)
@@ -90,7 +136,8 @@ def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, can
             total = int(resp.headers.get('content-length') or 0)
             downloaded = 0
             last_cb = 0
-            with open(tmp_path, 'wb') as f:
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(target_path), suffix='.tmp', delete=False) as f:
+                tmp_path = f.name
                 for chunk in resp.iter_content(chunk_size=65536):
                     if cancel_event is not None and cancel_event.is_set():
                         raise RuntimeError('下载已取消')
@@ -112,6 +159,12 @@ def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, can
                     progress_cb(downloaded, total or downloaded)
                 except Exception:
                     pass
+            if expected_sha256:
+                stat = os.stat(tmp_path)
+                if _sha256(tmp_path, stat.st_mtime_ns, stat.st_size) != expected_sha256:
+                    raise ValueError('模型 SHA-256 校验失败')
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError('下载已取消')
             os.replace(tmp_path, target_path)
             return target_path
         except Exception as e:
@@ -124,7 +177,7 @@ def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, can
                     resp.close()
                 except Exception:
                     pass
-            if os.path.exists(tmp_path):
+            if tmp_path and os.path.exists(tmp_path):
                 try:
                     os.remove(tmp_path)
                 except OSError:

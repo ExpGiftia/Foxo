@@ -120,6 +120,14 @@ python -m foxo
 - On first run, built-in `data/*.json` dictionaries and game packs are seeded beside `Foxo.exe` without overwriting user modifications; `config.json` and `translate_cache.db` remain portable in the executable directory.
 - The **About** page supports checking and installing updates from GitHub official releases with automatic mirror fallback.
 
+### Japanese menu OCR
+
+Select **PP-OCRv5 mobile** under **Settings → Performance → OCR engine**. Download the 16.6 MB model once. Foxo verifies its SHA-256 and stores it in `models/ocr/`. RapidOCR handles detection, and ONNX Runtime runs the recognizer locally with its embedded character set. Online translation services such as MyMemory still receive the recognized text. You can switch back to Windows OCR at any time. [Model card and license](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec) · [RapidOCR model catalog](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml)
+
+**Optional online OCR** is off by default. Enable the Google Vision F8 option under Performance and enter a key for a project with Cloud Vision enabled. The field keeps the key in memory for the current session. Alternatively, set `GOOGLE_VISION_API_KEY` before launch. During translation, F8 or the tray refresh command sends one screenshot of the current capture area to Google. Fullscreen sends the screen; window and region modes send their screen rectangle, including any overlapping content. Automatic updates and F7 use local OCR. Results use the existing glossary and translation provider. Usage above the free tier is billed per image. [OCR API](https://docs.cloud.google.com/vision/docs/ocr) · [Pricing](https://cloud.google.com/vision/pricing)
+
+Run `python -m tests.benchmark_jp_menu` to compare the local engines on five synthetic menu labels. With the environment variable set, add `--cloud` to send that same generated image once and measure Google Vision latency including the network round trip.
+
 ### Recommended In-Game Setup
 
 1. Set your game display mode to **Borderless Windowed** (exclusive fullscreen prevents OS-level topmost overlays).

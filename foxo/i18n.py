@@ -853,6 +853,16 @@ _TRANSLATIONS = {
     },
     'Windows 原生': {'en': 'Windows Native'},
     '仅使用系统 WinRT OCR，零显存占用': {'en': 'Use Windows built-in WinRT OCR only (zero VRAM usage)'},
+    'F8 在线复核：上传截图至 Google Vision': {'en': 'F8 online OCR: send screenshot to Google Vision'},
+    'Google Vision API Key（仅本次运行，也可设置 GOOGLE_VISION_API_KEY）': {'en': 'Google Vision API key (session only), or set GOOGLE_VISION_API_KEY'},
+    '请在性能设置中填写 Google Vision API Key': {'en': 'Enter a Google Vision API key under Performance'},
+    '本地识别日文菜单，首次使用需下载模型': {'en': 'Recognize Japanese menus locally. Download the model before first use.'},
+    '下载 v5 模型 (16.6 MB)': {'en': 'Download v5 (16.6 MB)'},
+    'PP-OCRv5 mobile：已就绪': {'en': 'PP-OCRv5 mobile: Ready'},
+    'PP-OCRv5 mobile：未下载': {'en': 'PP-OCRv5 mobile: Not downloaded'},
+    '正在下载 OCR 模型...': {'en': 'Downloading OCR model...'},
+    '正在下载 OCR 模型... {pct}%': {'en': 'Downloading OCR model... {pct}%'},
+    '正在下载 OCR 模型... {mb:.1f}MB': {'en': 'Downloading OCR model... {mb:.1f}MB'},
     'RapidOCR (日文/GPU)': {'en': 'RapidOCR (JP/GPU)'},
     '使用 RapidOCR 本地推理，开启显卡加速与日文模型时抗描边准确度最高': {
         'en': 'Local RapidOCR inference with best outlined-text accuracy when DirectML GPU & JP model are enabled'

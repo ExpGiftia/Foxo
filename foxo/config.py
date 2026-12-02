@@ -136,7 +136,8 @@ DEFAULT_CONFIG = {
 
     # 性能 - 黄金级引擎 & OCR 后端
     'capture_engine': 'dxgi',           # 截图引擎: 'dxgi' | 'mss'
-    'ocr_engine': 'auto',               # OCR 引擎: 'auto' | 'winrt' | 'rapidocr'
+    'cloud_ocr_on_refresh': False,
+    'ocr_engine': 'auto',               # OCR 引擎: 'auto' | 'winrt' | 'rapidocr' | 'rapidocr_v5'
     'use_directml': True,               # 启用 DirectML 显卡加速 RapidOCR（需 onnxruntime-directml）
     'ocr_rapid_jp_model': True,         # RapidOCR 优先使用日文 PP-OCRv4 轻量识别模型
     'winrt_scale': 1.0,                 # WinRT 输入图像缩放倍率

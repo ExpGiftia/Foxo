@@ -1,0 +1,87 @@
+import base64
+import hashlib
+import tempfile
+import unittest
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+
+import numpy as np
+from PIL import Image
+
+from foxo import ocr_cloud, ocr_models, worker
+from foxo.config import config
+from foxo.ui.settings_window import SettingsWindow
+
+
+class TestOcrOptions(unittest.TestCase):
+    def test_v5_download_rejects_corruption_and_reuses_verified_weights(self):
+        payload = b'valid test contents'
+        response = MagicMock(status_code=200, headers={})
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+            ocr_models, 'V5_REC_SHA256', hashlib.sha256(payload).hexdigest()
+        ), patch.object(ocr_models.requests, 'get', return_value=response) as get:
+            path = Path(folder, ocr_models.V5_REC_NAME)
+            path.write_bytes(b'previous contents')
+            response.iter_content.return_value = [b'incomplete']
+            with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
+                ocr_models.download_v5_rec_model(folder)
+            self.assertEqual(path.read_bytes(), b'previous contents')
+            response.iter_content.return_value = [payload]
+            self.assertEqual(ocr_models.download_v5_rec_model(folder), str(path))
+            get.reset_mock()
+            self.assertEqual(ocr_models.download_v5_rec_model(folder), str(path))
+            get.assert_not_called()
+
+    def test_missing_v5_does_not_silently_use_another_recognizer(self):
+        with patch.dict(config, ocr_engine='rapidocr_v5'), patch.object(worker, 'get_v5_rec_path', return_value=None):
+            self.assertFalse(worker._should_use_winrt('ja'))
+            with self.assertRaisesRegex(RuntimeError, 'PP-OCRv5'):
+                worker._get_ocr()
+
+    def test_cloud_image_request_and_line_coordinates(self):
+        line_box = {'vertices': [{}, {'x': 28}, {'x': 28, 'y': 24}, {'y': 24}]}
+        word = {'boundingBox': line_box, 'symbols': [
+            {'text': '設'}, {'text': '定', 'property': {'detectedBreak': {'type': 'LINE_BREAK'}}},
+        ]}
+        data = {'pages': [{'blocks': [{'paragraphs': [{'words': [word]}]}]}]}
+        with patch.object(ocr_cloud.requests, 'post') as post:
+            reply = post.return_value.__enter__.return_value
+            reply.status_code = 200
+            reply.json.return_value = {'responses': [{'fullTextAnnotation': data}]}
+            result = ocr_cloud.recognize(np.zeros((32, 64, 3), dtype=np.uint8), 'ja', 'test')
+            request = post.call_args.kwargs['json']['requests'][0]
+            self.assertEqual(request['imageContext']['languageHints'], ['ja'])
+            self.assertEqual(Image.open(BytesIO(base64.b64decode(request['image']['content']))).size, (64, 32))
+            self.assertEqual(result, [([[0, 0], [28, 0], [28, 24], [0, 24]], '設定', 1.0)])
+            reply.status_code = 429
+            with self.assertRaisesRegex(RuntimeError, '429'):
+                ocr_cloud.recognize(np.zeros((2, 2, 3), dtype=np.uint8), 'ja', 'test')
+
+    def test_only_manual_opted_in_refresh_dispatches_cloud_key(self):
+        ui = Mock(running=True, worker=None)
+        ui.settings_panel.cloud_ocr_key = 'example'
+        ui.overlay.is_user_hidden.return_value = False
+        for enabled, manual, expected in [(False, True, None), (True, False, None), (True, True, 'example')]:
+            with self.subTest(enabled=enabled, manual=manual), patch.dict(config, cloud_ocr_on_refresh=enabled):
+                SettingsWindow.force_refresh_translation(ui, allow_cloud=manual)
+                ui.dispatch_worker.assert_called_with(force_refresh=True, cloud_ocr_key=expected)
+                ui.reset_mock()
+
+    def test_region_cloud_result_keeps_screen_offset(self):
+        frame = np.zeros((100, 160, 3), dtype=np.uint8)
+        line = ([[10, 8], [60, 8], [60, 30], [10, 30]], '設定', 1.0)
+        w = worker.TranslationWorker('ja', 'zh-CN', mode='region', region=(35, 50, 160, 100),
+                                     provider='mymemory', force_refresh=True, cloud_ocr_key='test')
+        results = []
+        w.result_ready.connect(lambda box, text, style: results.append((box, text)))
+        worker.reset_dedup_state()
+        self.addCleanup(worker.reset_dedup_state)
+        with patch.object(worker, '_HAS_DXGI', False), patch.object(w, '_safe_capture_region', return_value=frame), \
+             patch.object(ocr_cloud, 'recognize', return_value=[line]) as recognize, \
+             patch.object(worker, 'lookup_glossary_exact', return_value='设置'), \
+             patch.object(worker, '_run_ocr_on_image') as local:
+            w.run()
+            local.assert_not_called()
+            recognize.assert_called_once()
+            self.assertEqual(results, [([[45, 58], [95, 58], [95, 80], [45, 80]], '设置')])

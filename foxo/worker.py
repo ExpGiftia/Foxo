@@ -69,11 +69,15 @@ try:
     from foxo.ocr_models import (
         is_directml_available,
         get_japan_rec_model_paths,
+        get_v5_rec_path,
         is_japan_rec_model_ready,
     )
 except ImportError:
     def is_directml_available():
         return False
+
+    def get_v5_rec_path():
+        return None
 
     def get_japan_rec_model_paths():
         return None, None
@@ -1031,8 +1035,15 @@ def reset_ocr_engine():
 def _get_ocr():
     with _ocr_lock:
         use_dml = bool(config.get('use_directml', True)) and is_directml_available()
-        use_jp = bool(config.get('ocr_rapid_jp_model', True))
-        jp_onnx, jp_dict = get_japan_rec_model_paths() if use_jp else (None, None)
+        use_v5 = config.get('ocr_engine') == 'rapidocr_v5'
+        if use_v5:
+            jp_onnx, jp_dict = get_v5_rec_path(), None
+            if not jp_onnx:
+                raise RuntimeError('请在 OCR 引擎设置中下载或重新下载 PP-OCRv5 mobile 模型')
+        elif config.get('ocr_rapid_jp_model', True):
+            jp_onnx, jp_dict = get_japan_rec_model_paths()
+        else:
+            jp_onnx, jp_dict = None, None
         sig = (use_dml, jp_onnx, jp_dict)
 
         if _state.ocr_model is None or _state.ocr_model_sig != sig:
@@ -1048,6 +1059,8 @@ def _get_ocr():
             try:
                 _state.ocr_model = RapidOCR(**rapid_kwargs)
             except Exception as e:
+                if use_v5:
+                    raise RuntimeError(f'PP-OCRv5 mobile 初始化失败: {e}') from e
                 if jp_onnx:
                     print(f'[OCR] 加载日文模型失败，回退默认模型: {e}')
                     _state.ocr_model = RapidOCR(use_cls=False, print_verbose=False)
@@ -1073,7 +1086,7 @@ def _get_ocr():
 def _should_use_winrt(src_lang):
     """根据配置与系统可用性决定是否使用 Windows 原生 WinRT OCR"""
     engine_pref = config.get('ocr_engine', 'auto')
-    if engine_pref == 'rapidocr':
+    if engine_pref in ('rapidocr', 'rapidocr_v5'):
         return False
     if engine_pref == 'auto':
         if (src_lang == 'ja'
@@ -1406,13 +1419,14 @@ class TranslationWorker(QThread):
 
     def __init__(self, src_lang, dest_lang, mode='fullscreen',
                  target_hwnd=None, region=None, provider=None,
-                 force_refresh=False, initial_frame=None, parent=None, *, target_pid=None):
+                 force_refresh=False, initial_frame=None, parent=None, *, target_pid=None, cloud_ocr_key=None):
         super().__init__(parent)
         self.src_lang = src_lang
         self.dest_lang = dest_lang
         self.mode = mode
         self.target_hwnd = target_hwnd
         self.target_pid = target_pid
+        self.cloud_ocr_key = cloud_ocr_key
         self.region = region
         self.provider = provider
         self.force_refresh = force_refresh
@@ -1538,6 +1552,9 @@ class TranslationWorker(QThread):
         start_time = time.time()
         batch_started = False
         try:
+            cloud_refresh = self.force_refresh and self.cloud_ocr_key is not None
+            if cloud_refresh and self.mode == 'region' and not self.region:
+                raise ValueError('请先选择在线 OCR 的截图区域')
             # === 0. DXGI 预热 ===
             use_dxgi = _HAS_DXGI and config.get('capture_engine', 'dxgi') == 'dxgi'
             if use_dxgi:
@@ -1607,8 +1624,10 @@ class TranslationWorker(QThread):
                 return
 
             # === 2. OCR 识别（支持局部脏区域增量 OCR）===
-            used_winrt = _should_use_winrt(self.src_lang)
-            if used_winrt:
+            used_winrt = not cloud_refresh and _should_use_winrt(self.src_lang)
+            if cloud_refresh:
+                engine_tag = 'Google Vision'
+            elif used_winrt:
                 engine_tag = 'WinRT'
             elif bool(config.get('use_directml', True)) and is_directml_available():
                 engine_tag = 'RapidOCR GPU'
@@ -1672,7 +1691,26 @@ class TranslationWorker(QThread):
                         result.extend(new_results)
                         scale = 1.0
 
-            if not use_incremental:
+            if cloud_refresh:
+                from foxo.ocr_cloud import recognize
+                if self._abort:
+                    return
+                result, scale = recognize(img, self.src_lang, self.cloud_ocr_key), 1.0
+                if self._abort:
+                    return
+                # A network reply can arrive after the user changes menus or closes the window.
+                status, current = self._grab_check_frame(use_dxgi)
+                if self._abort:
+                    return
+                if status == 'window_closed' or current is None:
+                    self._clear_overlay_and_state('目标画面不可用')
+                    return
+                if current.shape != img.shape or frame_hash_distance(frame_hash(current), start_frame_hash) >= max(
+                        28, 6 * int(config.get('frame_hash_threshold', 4))):
+                    self._clear_overlay_and_state('画面已切换，正在刷新...')
+                    self.recheck_needed.emit()
+                    return
+            elif not use_incremental:
                 use_ms = bool(config.get('enable_multi_scale', True)) and not _should_use_winrt(self.src_lang)
                 result, scale = _run_ocr_on_image(
                     img, self.src_lang, self.mode, use_multi_scale=use_ms
@@ -1687,7 +1725,7 @@ class TranslationWorker(QThread):
                 conf = item[2] if len(item) >= 3 else 1.0
                 if scale != 1.0:
                     box = [[p[0] / scale, p[1] / scale] for p in box]
-                if not used_winrt:
+                if not used_winrt and not cloud_refresh:
                     box = _tighten_rapidocr_box(box)
                 normalized_ocr.append((box, text, conf))
 
