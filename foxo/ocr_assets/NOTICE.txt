@@ -1,0 +1,8 @@
+PP-OCRv6 medium Japanese UI recognizer
+Adapted from PaddleOCR PP-OCRv6_medium_rec (Apache License 2.0) via RapidOCR's ONNX export.
+The CTC classification weights and biases were fine-tuned on synthetic Japanese game-menu lines.
+RapidOCR base SHA-256: eef444829dbbe18d7fea59a3f6eb75647518d2b3a9568d27c92e42940204894b
+Training used 4,932 synthetic Japanese UI line images; the encoder and character dictionary are unchanged.
+Sources: https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec
+         https://github.com/RapidAI/RapidOCR
+See LICENSE-PaddleOCR.txt.

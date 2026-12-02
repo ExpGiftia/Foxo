@@ -1,22 +1,25 @@
-"""OCR 模型与显卡加速管理：DirectML 检测及日文 PP-OCRv4 轻量模型按需下载与解析"""
+"""OCR 模型与显卡加速管理：DirectML 检测与 本地识别模型下载、校验"""
 
+import hashlib
 import os
+import tempfile
+from functools import lru_cache
 import requests
 
 from foxo import config as _config_mod
 
-JAPAN_REC_ONNX_NAME = 'japan_PP-OCRv4_rec_mobile.onnx'
-JAPAN_REC_DICT_NAME = 'japan_dict.txt'
-JAPAN_REC_MIN_BYTES = 1_000_000
+V5_REC_BASE_URL = (
+    'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/'
+)
+# RapidAI's pinned ONNX exports contain the PaddleOCR recognition dictionary.
+V5_REC_SHA256 = {
+    'ja_ui': 'abbb15537320a055c2779fda9a71b7ec2def2bc968afbc8957ef77e1023ec61a',
+    'server': 'e09385400eaaaef34ceff54aeb7c4f0f1fe014c27fa8b9905d4709b65746562a',
+}
 
-JAPAN_REC_ONNX_URLS = (
-    'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/master/onnx/PP-OCRv4/rec/japan_PP-OCRv4_rec_mobile.onnx',
-    'https://huggingface.co/DjB314/RapidOCR/resolve/main/onnx/PP-OCRv4/rec/japan_PP-OCRv4_rec_mobile.onnx',
-)
-JAPAN_REC_DICT_URLS = (
-    'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/master/paddle/PP-OCRv4/rec/japan_PP-OCRv4_rec_mobile/japan_dict.txt',
-    'https://huggingface.co/DjB314/RapidOCR/resolve/main/paddle/PP-OCRv4/rec/japan_PP-OCRv4_rec_mobile/japan_dict.txt',
-)
+
+def selected_v5_variant():
+    return _config_mod.config.get('ocr_rec_variant', _config_mod.DEFAULT_CONFIG['ocr_rec_variant'])
 
 
 def is_directml_available() -> bool:
@@ -33,54 +36,57 @@ def get_ocr_models_dir() -> str:
     return getattr(_config_mod, 'OCR_MODELS_DIR', os.path.join(_config_mod.APP_DIR, 'models', 'ocr'))
 
 
-def get_japan_rec_model_paths():
-    """查找本地可用的日文 PP-OCRv4 识别模型及词典路径，返回 (onnx_path, dict_path_or_None)"""
-    candidates = [get_ocr_models_dir()]
-    bundle_dir = getattr(_config_mod, 'BUNDLE_DIR', '')
-    if bundle_dir:
-        bundle_ocr_dir = os.path.join(bundle_dir, 'models', 'ocr')
-        if bundle_ocr_dir not in candidates:
-            candidates.append(bundle_ocr_dir)
-
-    for folder in candidates:
-        if not folder or not os.path.isdir(folder):
-            continue
-        onnx_path = os.path.join(folder, JAPAN_REC_ONNX_NAME)
-        if os.path.isfile(onnx_path):
-            try:
-                if os.path.getsize(onnx_path) >= JAPAN_REC_MIN_BYTES:
-                    dict_path = os.path.join(folder, JAPAN_REC_DICT_NAME)
-                    return onnx_path, (dict_path if os.path.isfile(dict_path) and os.path.getsize(dict_path) > 0 else None)
-            except OSError:
-                continue
-    return None, None
+@lru_cache(maxsize=8)
+def _sha256(path, mtime_ns, size):
+    # Workers check readiness on each frame. Rehash only after a file change.
+    digest = hashlib.sha256()
+    with open(path, 'rb') as model:
+        for block in iter(lambda: model.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
-def is_japan_rec_model_ready() -> bool:
-    """判断本地日文 PP-OCRv4 识别模型是否已就绪"""
-    return get_japan_rec_model_paths()[0] is not None
-
-
-def _onnx_has_character_meta(onnx_path: str) -> bool:
-    """检查 ONNX 模型元数据是否已内嵌 character 字典"""
+def get_v5_rec_path(dest_dir=None, *, variant=None):
+    variant = variant or selected_v5_variant()
+    expected_hash = V5_REC_SHA256[variant]
+    if variant == 'ja_ui':
+        path = os.path.join(os.path.dirname(__file__), 'ocr_assets', 'PP-OCRv6_medium_rec_ja_ui.onnx')
+    else:
+        path = os.path.join(dest_dir or get_ocr_models_dir(), f'ch_PP-OCRv5_rec_{variant}.onnx')
     try:
-        from onnxruntime import InferenceSession, SessionOptions
-        opts = SessionOptions()
-        opts.log_severity_level = 4
-        sess = InferenceSession(onnx_path, sess_options=opts, providers=['CPUExecutionProvider'])
-        meta = sess.get_modelmeta().custom_metadata_map or {}
-        return bool(meta.get('character'))
-    except Exception:
-        return False
+        stat = os.stat(path)
+        if _sha256(path, stat.st_mtime_ns, stat.st_size) == expected_hash:
+            return path
+    except OSError:
+        pass
+    return None
 
 
-def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, cancel_event=None, timeout=45):
+def download_v5_rec_model(dest_dir=None, progress_cb=None, cancel_event=None, timeout=45, *, variant=None):
+    variant = variant or selected_v5_variant()
+    folder = dest_dir or get_ocr_models_dir()
+    os.makedirs(folder, exist_ok=True)
+    existing = get_v5_rec_path(folder, variant=variant)
+    if existing:
+        return existing
+    if variant == 'ja_ui':
+        raise RuntimeError('内置 PP-OCRv6 日文专项模型缺失或损坏，请重新安装 Foxo 或选择官方 server。')
+    name = f'ch_PP-OCRv5_rec_{variant}.onnx'
+    return _download_with_mirrors(
+        (V5_REC_BASE_URL + name,), os.path.join(folder, name),
+        progress_cb=progress_cb, cancel_event=cancel_event, timeout=timeout,
+        expected_sha256=V5_REC_SHA256[variant],
+    )
+
+
+def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, cancel_event=None,
+                           timeout=45, expected_sha256=None):
     """按镜像列表顺序流式下载到临时文件并校验最小体积后原子替换"""
-    tmp_path = target_path + '.tmp'
     last_err = None
     for url in urls:
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError('下载已取消')
+        tmp_path = None
         resp = None
         try:
             resp = requests.get(url, stream=True, timeout=timeout, allow_redirects=True)
@@ -90,7 +96,8 @@ def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, can
             total = int(resp.headers.get('content-length') or 0)
             downloaded = 0
             last_cb = 0
-            with open(tmp_path, 'wb') as f:
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(target_path), suffix='.tmp', delete=False) as f:
+                tmp_path = f.name
                 for chunk in resp.iter_content(chunk_size=65536):
                     if cancel_event is not None and cancel_event.is_set():
                         raise RuntimeError('下载已取消')
@@ -112,6 +119,12 @@ def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, can
                     progress_cb(downloaded, total or downloaded)
                 except Exception:
                     pass
+            if expected_sha256:
+                stat = os.stat(tmp_path)
+                if _sha256(tmp_path, stat.st_mtime_ns, stat.st_size) != expected_sha256:
+                    raise ValueError('模型 SHA-256 校验失败')
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError('下载已取消')
             os.replace(tmp_path, target_path)
             return target_path
         except Exception as e:
@@ -124,48 +137,9 @@ def _download_with_mirrors(urls, target_path, min_bytes=1, progress_cb=None, can
                     resp.close()
                 except Exception:
                     pass
-            if os.path.exists(tmp_path):
+            if tmp_path and os.path.exists(tmp_path):
                 try:
                     os.remove(tmp_path)
                 except OSError:
                     pass
     raise RuntimeError(last_err or '模型下载失败')
-
-
-def download_japan_rec_model(dest_dir=None, progress_cb=None, cancel_event=None, timeout=45):
-    """下载日文 PP-OCRv4 轻量识别模型与词典文件到指定目录，返回 (onnx_path, dict_path_or_None)"""
-    target_dir = dest_dir or get_ocr_models_dir()
-    os.makedirs(target_dir, exist_ok=True)
-
-    onnx_path = os.path.join(target_dir, JAPAN_REC_ONNX_NAME)
-    dict_path = os.path.join(target_dir, JAPAN_REC_DICT_NAME)
-
-    if not (os.path.isfile(onnx_path) and os.path.getsize(onnx_path) >= JAPAN_REC_MIN_BYTES):
-        _download_with_mirrors(
-            JAPAN_REC_ONNX_URLS,
-            onnx_path,
-            min_bytes=JAPAN_REC_MIN_BYTES,
-            progress_cb=progress_cb,
-            cancel_event=cancel_event,
-            timeout=timeout,
-        )
-
-    final_dict_path = dict_path if (os.path.isfile(dict_path) and os.path.getsize(dict_path) > 0) else None
-    if final_dict_path is None:
-        try:
-            _download_with_mirrors(
-                JAPAN_REC_DICT_URLS,
-                dict_path,
-                min_bytes=100,
-                progress_cb=None,
-                cancel_event=cancel_event,
-                timeout=timeout,
-            )
-            final_dict_path = dict_path
-        except Exception as e:
-            if cancel_event is not None and cancel_event.is_set():
-                raise
-            if not _onnx_has_character_meta(onnx_path):
-                raise RuntimeError(f'日文词典下载失败且模型未内嵌字符集: {e}') from e
-
-    return onnx_path, final_dict_path

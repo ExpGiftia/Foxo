@@ -180,19 +180,16 @@ def compute_dirty_rects(prev_frame, curr_frame, block_size=32, threshold=8):
         return []
 
     h, w = curr_frame.shape[:2]
-    # 裁剪到 block_size 的整数倍
-    gh = h // block_size
-    gw = w // block_size
-    h_crop = gh * block_size
-    w_crop = gw * block_size
-
-    # 向量化计算所有 block 的 MAD
-    prev_crop = prev_frame[:h_crop, :w_crop].astype(np.int16)
-    curr_crop = curr_frame[:h_crop, :w_crop].astype(np.int16)
-    diff = np.abs(prev_crop - curr_crop)
-
-    # reshape 成 (gh, block_size, gw, block_size, channels) 然后求均值
-    block_mad = diff.reshape(gh, block_size, gw, block_size, -1).mean(axis=(1, 3))
+    if h == 0 or w == 0:
+        return []
+    block_size = max(1, int(block_size))
+    rows = np.arange(0, h, block_size)
+    cols = np.arange(0, w, block_size)
+    gh, gw = len(rows), len(cols)
+    diff = np.abs(np.subtract(curr_frame, prev_frame, dtype=np.int16))
+    totals = np.add.reduceat(np.add.reduceat(diff, rows, axis=0), cols, axis=1)
+    areas = np.minimum(block_size, h - rows)[:, None] * np.minimum(block_size, w - cols)
+    block_mad = totals / areas[:, :, None]
 
     # 标记脏块（block_mad 可能带通道维度，用 any 折叠）
     dirty_mask = (block_mad > threshold).any(axis=-1) if block_mad.ndim == 3 else (block_mad > threshold)

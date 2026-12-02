@@ -34,6 +34,7 @@ class TranslationState:
         self._stable_text_frames = 0
         self._empty_ocr_streak = 0
         self._last_frame_hash = None
+        self.partial_retry_hash = None
 
     # ---- 帧状态 ----
     @property

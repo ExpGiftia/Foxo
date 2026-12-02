@@ -12,6 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "Foxo Contributors" }]
 dependencies = [
     "PySide6>=6.5.0",
+    "cryptography>=43",
     "requests>=2.25.0",
     "mss>=6.0.0",
     "rapidocr-onnxruntime>=1.3.0",
@@ -22,15 +23,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-winrt = [
-    "winrt-runtime>=2.0.0",
-    "winrt-Windows.Foundation>=2.0.0",
-    "winrt-Windows.Foundation.Collections>=2.0.0",
-    "winrt-Windows.Globalization>=2.0.0",
-    "winrt-Windows.Graphics.Imaging>=2.0.0",
-    "winrt-Windows.Media.Ocr>=2.0.0",
-    "winrt-Windows.Storage.Streams>=2.0.0",
-]
 dev = [
     "pytest>=7.0.0",
     "pyinstaller>=5.0",
@@ -47,4 +39,13 @@ where = ["."]
 include = ["foxo*"]
 
 [tool.setuptools.package-data]
-foxo = ["../data/*.json", "../data/packs/*.json"]
+foxo = [
+    "_controls.pyd",
+    "component.dat",
+    'ocr_assets/PP-OCRv6_medium_rec_ja_ui.onnx',
+    'ocr_assets/LICENSE-PaddleOCR.txt',
+    'ocr_assets/NOTICE.txt',
+    "../data/game_dict.json",
+    "../data/packs/azur_promilia.json",
+    "../data/references/azur_promilia.json",
+]

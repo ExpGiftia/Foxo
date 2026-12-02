@@ -10,14 +10,12 @@
   2. 过滤 OCR 抖动（偶尔误识别的单帧噪声）
 """
 
-import time
 import numpy as np
 from collections import defaultdict
 
 # 时空滤波状态
-# key: 文本内容的归一化 hash，value: 连续出现次数
+# 归一化文本对应的连续确认帧数
 _text_frame_count = defaultdict(int)
-_last_frame_texts = set()
 
 
 def normalize_text(text):
@@ -39,25 +37,20 @@ def temporal_filter(texts, min_frames=2):
     Returns:
         set - 确认稳定的文本集合
     """
-    global _text_frame_count, _last_frame_texts
+    global _text_frame_count
 
     cur_texts = set()
     for t in texts:
         if t and t.strip():
             cur_texts.add(normalize_text(t))
 
-    # 更新计数：当前帧出现的文本计数 +1，未出现的衰减
+    # 只保留在当前帧出现的文本。
     new_counts = defaultdict(int)
     for norm_text in cur_texts:
         # 上一帧也存在 → 累加；否则从 1 开始
         new_counts[norm_text] = _text_frame_count.get(norm_text, 0) + 1
-    # 衰减：上一帧有但这一帧没有的文本，计数减 1（容许偶尔漏一帧）
-    for norm_text in _text_frame_count:
-        if norm_text not in cur_texts:
-            new_counts[norm_text] = max(0, _text_frame_count[norm_text] - 1)
 
     _text_frame_count = new_counts
-    _last_frame_texts = cur_texts
 
     # 筛选确认的文本
     confirmed = set()
@@ -72,9 +65,7 @@ def temporal_filter(texts, min_frames=2):
 
 def reset_temporal_filter():
     """重置时空滤波状态"""
-    global _text_frame_count, _last_frame_texts
     _text_frame_count.clear()
-    _last_frame_texts.clear()
 
 
 def multi_scale_ocr(ocr_model, img, ocr_kwargs, detect_width=640, recog_scale=2.0):
@@ -117,7 +108,7 @@ def multi_scale_ocr(ocr_model, img, ocr_kwargs, detect_width=640, recog_scale=2.
         if not item or len(item) < 2:
             continue
         box, text = item[0], item[1]
-        conf = item[2] if len(item) >= 3 else 1.0
+        conf = _to_float(item[2]) if len(item) >= 3 else 1.0
 
         ys = [p[1] for p in box]
         xs = [p[0] for p in box]
@@ -129,86 +120,35 @@ def multi_scale_ocr(ocr_model, img, ocr_kwargs, detect_width=640, recog_scale=2.
         is_low_conf = _to_float(conf) < 0.7
         is_empty = not text.strip()
 
-        if is_small and (is_low_conf or is_empty) and recheck_count < MAX_RECHECKS:
-            x1, y1 = int(min(xs)), int(min(ys))
-            x2, y2 = int(max(xs)), int(max(ys))
-            pad = max(3, int(box_h * 0.4))
-            x1 = max(0, x1 - pad)
-            y1 = max(0, y1 - pad)
-            x2 = min(w, x2 + pad)
-            y2 = min(h, y2 + pad)
-
+        retry_small = is_small and (is_low_conf or is_empty)
+        retry_medium = 25 <= box_h <= 50 and is_low_conf
+        if (retry_small or retry_medium) and recheck_count < MAX_RECHECKS:
+            pad = max(2, int(box_h * (0.4 if retry_small else 0.2)))
+            x1, x2 = max(0, int(min(xs)) - pad), min(w, int(max(xs)) + pad)
+            y1, y2 = max(0, int(min(ys)) - pad), min(h, int(max(ys)) + pad)
             crop = img[y1:y2, x1:x2]
-            if crop.size > 0:
-                crop_h = y2 - y1
-                crop_w = x2 - x1
-
-                # 多档放大因子：从 2x 开始，逐步放大
-                scales = []
-                if crop_h < 12:
-                    scales = [4.0, 3.0, 2.0]
-                elif crop_h < 20:
-                    scales = [3.0, 2.0]
-                else:
-                    scales = [2.0]
-
-                best_text = text
-                best_conf = conf
-                best_scale = 1.0
-
-                for scale in scales:
-                    rs_h = int(crop_h * scale)
-                    rs_w = int(crop_w * scale)
-                    if rs_h < 8 or rs_w < 8:
-                        continue
-                    resized = cv2.resize(crop, (rs_w, rs_h),
-                                         interpolation=cv2.INTER_CUBIC)
-                    if not resized.flags['C_CONTIGUOUS']:
-                        resized = np.ascontiguousarray(resized)
-                    re_result, _ = ocr_model(resized, use_cls=False, **ocr_kwargs)
-                    if re_result:
-                        for r_item in re_result:
-                            if not r_item or len(r_item) < 2:
-                                continue
-                            r_text = r_item[1]
-                            r_conf = _to_float(r_item[2]) if len(r_item) >= 3 else 0
-                            # 只有更好的置信度才替换
-                            if r_text and r_text.strip() and r_conf > best_conf:
-                                best_text = r_text
-                                best_conf = r_conf
-                                best_scale = scale
-
-                text = best_text
-                conf = best_conf
+            if crop.size:
+                scales = [1.5]
+                if retry_small:
+                    scales = [4, 3, 2] if crop.shape[0] < 12 else [3, 2] if crop.shape[0] < 20 else [2]
                 recheck_count += 1
-
-        elif 25 <= box_h <= 50 and is_low_conf and recheck_count < MAX_RECHECKS:
-            # 阶段三：中等字体低置信度，1.5x 放大重识别
-            x1, y1 = int(min(xs)), int(min(ys))
-            x2, y2 = int(max(xs)), int(max(ys))
-            pad = max(2, int(box_h * 0.2))
-            x1 = max(0, x1 - pad)
-            y1 = max(0, y1 - pad)
-            x2 = min(w, x2 + pad)
-            y2 = min(h, y2 + pad)
-
-            crop = img[y1:y2, x1:x2]
-            if crop.size > 0:
-                crop_h = y2 - y1
-                crop_w = x2 - x1
-                rs_h = int(crop_h * 1.5)
-                rs_w = int(crop_w * 1.5)
-                resized = cv2.resize(crop, (rs_w, rs_h),
-                                     interpolation=cv2.INTER_CUBIC)
-                if not resized.flags['C_CONTIGUOUS']:
-                    resized = np.ascontiguousarray(resized)
-                re_result, _ = ocr_model(resized, use_cls=False, **ocr_kwargs)
-                if re_result:
-                    best = max(re_result, key=lambda x: _to_float(x[2]) if len(x) >= 3 else 0)
-                    if best and len(best) >= 2 and best[1].strip():
-                        text = best[1]
-                        conf = best[2] if len(best) >= 3 else conf
-                    recheck_count += 1
+                for scale in scales:
+                    resized = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+                    candidates, _ = ocr_model(resized, use_cls=False, **ocr_kwargs)
+                    for candidate in candidates or []:
+                        if len(candidate) < 3 or not candidate[1].strip():
+                            continue
+                        score = _to_float(candidate[2])
+                        if score <= conf:
+                            continue
+                        # Compare geometry in the source frame so an adjacent label cannot win on confidence.
+                        cx = [p[0] * crop.shape[1] / resized.shape[1] + x1 for p in candidate[0]]
+                        cy = [p[1] * crop.shape[0] / resized.shape[0] + y1 for p in candidate[0]]
+                        iw = max(0, min(max(xs), max(cx)) - max(min(xs), min(cx)))
+                        ih = max(0, min(max(ys), max(cy)) - max(min(ys), min(cy)))
+                        area = (max(cx) - min(cx)) * (max(cy) - min(cy))
+                        if iw * ih >= 0.5 * max(area, box_w * box_h):
+                            text, conf = candidate[1], score
 
         final_results.append((box, text, conf))
 

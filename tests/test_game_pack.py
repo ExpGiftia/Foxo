@@ -46,6 +46,17 @@ class TestGamePackMatching(unittest.TestCase):
         self.assertEqual(self.pack.match('星臨者'), '星临者')
         self.assertEqual(self.pack.match('星響スキル'), '星鸣技')
 
+    def test_local_number_templates_require_a_label(self):
+        from foxo.game_pack import _fill_local_numbers, _local_numeric_templates
+        templates = _local_numeric_templates({
+            '{0}/{1}': '{0}/{1}',
+            '{0}円': '{0}日元',
+            '残りの{0}回': '剩余{0}次',
+        })
+        self.assertIsNone(_fill_local_numbers('0/0', templates))
+        self.assertEqual(_fill_local_numbers('26円', templates), '26日元')
+        self.assertEqual(_fill_local_numbers('残りの3回', templates), '剩余3次')
+
     def test_placeholder_template_live_numbers(self):
         live = '前方の敵に攻撃力の240.5%の炎属性ダメージを与える。'
         self.assertEqual(
