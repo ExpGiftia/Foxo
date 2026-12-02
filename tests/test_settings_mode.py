@@ -157,8 +157,7 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
             'AI 最大并发数',
             '极速模式每批条数',
             '显卡加速 OCR (DirectML)',
-            '日文 PP-OCRv4 轻量模型',
-            '下载日文模型 (9.3MB)',
+            '下载 v5 模型 (16.6 MB)',
         ]
         try:
             with patch('foxo.config.save_config'):

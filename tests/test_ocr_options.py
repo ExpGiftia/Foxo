@@ -33,11 +33,36 @@ class TestOcrOptions(unittest.TestCase):
             self.assertEqual(ocr_models.download_v5_rec_model(folder), str(path))
             get.assert_not_called()
 
+    def test_legacy_engine_always_migrates_to_local_v5(self):
+        import json
+        from foxo import config as cfg
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, 'config.json')
+            for engine in ('auto', 'winrt', 'rapidocr', 'rapidocr_v5'):
+                path.write_text(json.dumps({'ocr_engine': engine, 'winrt_scale': 1.5,
+                                            'cloud_ocr_on_refresh': True}), encoding='utf8')
+                with patch.object(cfg, 'CONFIG_FILE', str(path)):
+                    loaded = cfg.load_config()
+                self.assertEqual(loaded['ocr_engine'], 'rapidocr_v5')
+                self.assertTrue(loaded['cloud_ocr_on_refresh'])
+                self.assertNotIn('winrt_scale', loaded)
+
     def test_missing_v5_does_not_silently_use_another_recognizer(self):
         with patch.dict(config, ocr_engine='rapidocr_v5'), patch.object(worker, 'get_v5_rec_path', return_value=None):
-            self.assertFalse(worker._should_use_winrt('ja'))
             with self.assertRaisesRegex(RuntimeError, 'PP-OCRv5'):
                 worker._get_ocr()
+
+    def test_missing_model_keeps_settings_visible_without_starting_capture(self):
+        ui = Mock(running=False)
+        ui.isVisible.return_value = True
+        with patch('foxo.ui.settings_window.get_v5_rec_path', return_value=None):
+            SettingsWindow.start_translation(ui)
+        self.assertFalse(ui.running)
+        self.assertIn('PP-OCRv5', ui.status_label.setText.call_args.args[0])
+        ui.hide.assert_not_called()
+        ui.check_and_dispatch.assert_not_called()
+        ui.tray.showMessage.assert_not_called()
 
     def test_cloud_image_request_and_line_coordinates(self):
         line_box = {'vertices': [{}, {'x': 28}, {'x': 28, 'y': 24}, {'y': 24}]}

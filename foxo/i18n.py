@@ -76,8 +76,6 @@ _TRANSLATIONS = {
     '显示/隐藏覆盖层（游戏内一键隐身）': {'en': 'Show/Hide Overlay (Quick Toggle In-Game)'},
     '立即强制刷新当前画面翻译': {'en': 'Force Refresh Current Screen'},
     'OCR 引擎': {'en': 'OCR Engine'},
-    '自动推荐（Windows 原生优先）': {'en': 'Auto (Prefer Windows Native OCR)'},
-    'Windows 原生 OCR（日文推荐）': {'en': 'Windows Native OCR (Best for JP)'},
     'RapidOCR (ONNX 本地)': {'en': 'RapidOCR (Local ONNX)'},
     '原位底色采样融合': {'en': 'Adaptive UI Color Blending'},
     '自动采样原 UI 背景色并匹配高对比黑/白字色，自然融入游戏按钮与面板': {
@@ -154,9 +152,6 @@ _TRANSLATIONS = {
     '准备中...': {'en': 'Preparing...'},
     '翻译中...': {'en': 'Translating...'},
     'F6 切换翻译': {'en': 'F6 toggle'},
-    '翻译已开始，设置窗口已隐藏\n右键托盘图标可恢复': {
-        'en': 'Translation started, window hidden.\nRight-click tray icon to restore.'
-    },
     '已选区域: {w}×{h}  点击「开始翻译」': {
         'en': 'Region: {w}×{h}  Click "Start Translation"'
     },
@@ -400,8 +395,8 @@ _TRANSLATIONS = {
     '缓存缺失': {'en': 'Cache Missing'},
     '多尺度可用': {'en': 'Multi-scale Available'},
     '多尺度缺失': {'en': 'Multi-scale Missing'},
-    '通过 DXGI 高速截图、Windows 原生 OCR（日文极速）、局部脏矩形增量更新与 SQLite 缓存，在全屏和游戏窗口模式下实现「固定 UI 稳住不闪 + 详情实时刷新」。': {
-        'en': 'Combines DXGI fast capture, Windows native OCR, dirty-rect incremental updates, and SQLite cache for stable UI overlays and real-time updates in fullscreen and windowed modes.'
+    '通过 DXGI 高速截图、PP-OCRv5 本地识别、局部脏矩形增量更新与 SQLite 缓存，在全屏和游戏窗口模式下实现「固定 UI 稳住不闪 + 详情实时刷新」。': {
+        'en': 'Combines DXGI fast capture, local PP-OCRv5, dirty-rect incremental updates, and SQLite cache for stable UI overlays and real-time updates in fullscreen and windowed modes.'
     },
     '未安装 dxcam，无法使用 DXGI 引擎': {
         'en': 'dxcam not installed. DXGI engine unavailable.'
@@ -848,35 +843,19 @@ _TRANSLATIONS = {
 
     # ===== 显卡加速 OCR 与 AI 高并发极速模式 =====
     '自动推荐': {'en': 'Auto (Recommended)'},
-    '具备显卡加速与日文模型时自动优先 RapidOCR GPU，否则优先 WinRT 原生 OCR': {
-        'en': 'Automatically prefers RapidOCR GPU with the Japanese model when ready, otherwise WinRT Native OCR'
-    },
-    'Windows 原生': {'en': 'Windows Native'},
-    '仅使用系统 WinRT OCR，零显存占用': {'en': 'Use Windows built-in WinRT OCR only (zero VRAM usage)'},
     'F8 在线复核：上传截图至 Google Vision': {'en': 'F8 online OCR: send screenshot to Google Vision'},
     'Google Vision API Key（仅本次运行，也可设置 GOOGLE_VISION_API_KEY）': {'en': 'Google Vision API key (session only), or set GOOGLE_VISION_API_KEY'},
     '请在性能设置中填写 Google Vision API Key': {'en': 'Enter a Google Vision API key under Performance'},
-    '本地识别日文菜单，首次使用需下载模型': {'en': 'Recognize Japanese menus locally. Download the model before first use.'},
     '下载 v5 模型 (16.6 MB)': {'en': 'Download v5 (16.6 MB)'},
+    '请在设置 → 性能中下载 PP-OCRv5 mobile 模型': {'en': 'Download PP-OCRv5 mobile in Settings → Performance.'},
     'PP-OCRv5 mobile：已就绪': {'en': 'PP-OCRv5 mobile: Ready'},
     'PP-OCRv5 mobile：未下载': {'en': 'PP-OCRv5 mobile: Not downloaded'},
     '正在下载 OCR 模型...': {'en': 'Downloading OCR model...'},
     '正在下载 OCR 模型... {pct}%': {'en': 'Downloading OCR model... {pct}%'},
     '正在下载 OCR 模型... {mb:.1f}MB': {'en': 'Downloading OCR model... {mb:.1f}MB'},
-    'RapidOCR (日文/GPU)': {'en': 'RapidOCR (JP/GPU)'},
-    '使用 RapidOCR 本地推理，开启显卡加速与日文模型时抗描边准确度最高': {
-        'en': 'Local RapidOCR inference with best outlined-text accuracy when DirectML GPU & JP model are enabled'
-    },
-    '下载日文模型 (9.3MB)': {'en': 'Download JP Model (9.3MB)'},
     'DirectML GPU 已就绪': {'en': 'DirectML GPU Ready'},
     'DirectML 未启用（CPU 模式）': {'en': 'DirectML Unavailable (CPU Mode)'},
-    '日文 PP-OCRv4 模型：已就绪': {'en': 'JP PP-OCRv4 Model: Ready'},
-    '日文模型已就绪': {'en': 'JP Model Ready'},
-    '日文 PP-OCRv4 模型：未下载': {'en': 'JP PP-OCRv4 Model: Not Downloaded'},
     '下载中...': {'en': 'Downloading...'},
-    '正在下载日文 PP-OCRv4 轻量识别模型...': {'en': 'Downloading JP PP-OCRv4 lightweight recognition model...'},
-    '正在下载日文 PP-OCRv4 模型... {pct}%': {'en': 'Downloading JP PP-OCRv4 model... {pct}%'},
-    '正在下载日文 PP-OCRv4 模型... {mb:.1f}MB': {'en': 'Downloading JP PP-OCRv4 model... {mb:.1f}MB'},
     '日文模型下载失败：{err}': {'en': 'JP model download failed: {err}'},
     '重试下载': {'en': 'Retry Download'},
     '显卡加速 OCR (DirectML)': {'en': 'GPU-Accelerated OCR (DirectML)'},
@@ -885,10 +864,6 @@ _TRANSLATIONS = {
     },
     '使用独显/核显加速 RapidOCR，免去纯 CPU 高耗时推理': {
         'en': 'Accelerate RapidOCR on GPU to avoid heavy CPU inference overhead'
-    },
-    '日文 PP-OCRv4 轻量模型': {'en': 'JP PP-OCRv4 Lightweight Model'},
-    'RapidOCR 优先加载日文专用识别模型，显著提升假名与描边字准确率': {
-        'en': 'Prefer the dedicated Japanese PP-OCRv4 model for much higher kana and outlined-text accuracy'
     },
     '低分辨率快速检测 + 小字体区域高清重识别（RapidOCR CPU 模式）': {
         'en': 'Fast low-res detection + high-res re-recognition for small text (RapidOCR CPU mode)'

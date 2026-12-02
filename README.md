@@ -11,7 +11,7 @@
 <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-DC7B45?style=flat-square&labelColor=292524" alt="Windows 10 / 11">
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
-<img src="https://img.shields.io/badge/OCR-DirectML%20GPU%20%C2%B7%20PP--OCRv4%20%2F%20WinRT-57534E?style=flat-square&labelColor=292524" alt="DirectML GPU PP-OCRv4 and WinRT OCR">
+<img src="https://img.shields.io/badge/OCR-PP--OCRv5%20%2F%20Google%20Vision-57534E?style=flat-square&labelColor=292524" alt="PP-OCRv5 and Google Vision">
 <img src="https://img.shields.io/badge/Version-v0.1.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.1.0">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
 
@@ -49,21 +49,16 @@
 | 模块 | 默认参数 | 说明 |
 | :--- | :--- | :--- |
 | **OCR 识别分辨率** | 全屏 `1280 px` / 字幕 `896 px` | 保留小字描边细节；RapidOCR `unclip_ratio=1.5/1.4` 配合边框收紧，贴合原字尺寸 |
-| **显卡加速与日文模型** | `DirectML GPU` + `japan_PP-OCRv4` | 自动优先走 GPU 日文轻量模型与脏矩形增量裁剪，未就绪时自动回退 WinRT |
+| **菜单 OCR** | PP-OCRv5 mobile | 自动刷新使用本地模型。需要在线复核时可启用 Google Vision，按 F8 触发。|
 | **轮询与帧差节奏** | 全屏 `150 ms` / 字幕 `100 ms` / 稳定 `500 ms` | `1 帧` 快速触发，切页实时响应，3D 动画背景不反复跳动 |
 | **AI 高并发极速** | `16` 最大在途并发 · 短词 `2` 条/片 | 长句独立 1 条快车道优先，同前缀共享服务端 Prompt Cache |
 | **专属词库包** | 默认启用 `azur_promilia`（`86%` 模糊阈值） | 354 条专有名词 + 247 条技能/灵子/装备描述优先 0ms 直替 |
-
-### DirectML 显卡加速与日文 PP-OCRv4 智能路由
-
-- **智能路由 (`ocr_engine='auto'`)**：在检测到 `DirectML` GPU（`onnxruntime-directml`，兼容 NVIDIA / AMD / Intel 独显与核显）与本地日文轻量识别模型（`models/ocr/japan_PP-OCRv4_rec_mobile.onnx`）均已就绪时，自动优先走 RapidOCR GPU（`enable_mem_pattern=False` + 线程安全推理），兼顾低延迟与游戏描边字体识别率；未就绪或异常时无缝自动回退至零显存占用的 Windows 原生 WinRT OCR 或 CPU RapidOCR。
-- **一键镜像按需下载**：无需随包内置大体积权重，可在 **设置 -> 性能** 一键从 ModelScope / HuggingFace 双镜像拉取日文 PP-OCRv4 模型与词典至运行时 `models/ocr/` 目录。
 
 ### AI 高并发极速模式、测试面板与 OCR 噪点净化
 
 - **AI 高并发极速模式（`ai_turbo_concurrency`，默认开启）**：`plan_ai_chunks` 将长句（`>= 45` 字）优先拆入 1 条/批独立快车道，短词按细粒度小分片（`ai_turbo_chunk_size` 默认 `2`，可调 `1~6`）通过有界滑动窗口（`ai_max_concurrency` 默认 `16`，可调 `2~32`；底层 `32` 线程与 `32/48` HTTP 连接池）并发请求并共享同一排序 **Prompt Cache** 前缀，配合 `warmup_ai_connection` 提前建立 TLS/Keep-Alive 连接与 `429` 限流抖动重试，大幅压缩整屏等待时间。
 - **SSE 逐条流式上屏与实时评测弹窗**：`translate_ai_chunk` 边解析增量 JSON 键值对边通知覆盖层渲染；主控台底部状态条实时展示当前模型与首字延迟（TTFT）；点击设置页 **测试日译中效果** 即开实时测速窗，显示首字延迟（TTFT）、吞吐速度（`tok/s`）与总耗时。
-- **OCR 图标噪点净化与零残留切页**：`ocr_winrt.py` 的 `_trim_leading_icon_words` 在词元级按间距与高度比剥离行首 UI 图标误识；`worker.py` 的 `_clean_ocr_text` 与 `_is_ocr_noise_garbage` 结合词库优先策略过滤前导杂符、孤立数字、`0000000` 与 HUD 长 UID 噪点；`overlay.py` 切页时清理全部游离旧标签并配合 `_score_winrt_retention` 杜绝残留与同页闪烁。
+- **HUD 噪点过滤**：翻译前过滤杂符和长串数字 ID。
 - **SQLite WAL 持久缓存**：翻译结果保存在 `data/translate_cache.db`（WAL 模式），重复菜单零延迟零费用；在 **设置 -> 性能** 中可查看实际磁盘占用并安全执行 `VACUUM` 清理。
 
 <div align="center">
@@ -80,7 +75,7 @@
 | :--- | :--- | :--- |
 | **`WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE`** | `foxo/capture.py` / `foxo/ui/overlay.py` | 透明覆盖层对鼠标点击完全穿透且永不抢占游戏焦点；绝不注入 DLL、不读写内存、不挂钩渲染管线，对 ACE / NGS 等内核级反作弊零侵入。 |
 | **`WDA_EXCLUDEFROMCAPTURE`** | `foxo/capture.py` / `foxo/dxgi_capture.py` | Windows 10 (2004+) / 11 原生截屏隔离：玩家屏幕可见清晰中文译文，DXGI / mss 每次采到的仍是纯净原版游戏画面，彻底避免自捕获循环闪烁。 |
-| **物理像素坐标系 + 后台全异步** | `foxo/worker.py` / `foxo/ui/overlay.py` | 截图、脏矩形合并、WinRT 单线程 COM OCR / RapidOCR 与网络请求全部留在后台线程；125% / 150% / 200% 高 DPI 多屏环境统一按屏幕 DPR 双向换算，杜绝覆盖偏移。 |
+| **物理像素坐标系 + 后台全异步** | `foxo/worker.py` / `foxo/ui/overlay.py` | 截图、脏矩形合并、本地 PP-OCRv5 识别 与网络请求全部留在后台线程；125% / 150% / 200% 高 DPI 多屏环境统一按屏幕 DPR 双向换算，杜绝覆盖偏移。 |
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
@@ -92,9 +87,7 @@
 
 - **操作系统**：Windows 10 (2004+) / Windows 11
 - **Python**：3.9 及以上版本（源码运行）
-- **OCR 后端与显卡加速（可选）**：
-  - 安装 `onnxruntime-directml>=1.19.0` 并在 **设置 -> 性能** 一键下载日文 PP-OCRv4 模型（存放于运行期 `models/ocr/`，已纳入 `.gitignore`），即可启用 DirectML GPU 加速与抗描边日文识别；
-  - 或在 Windows「设置 -> 时间和语言 -> 语言和区域」确认已安装 **日语** 语言包，以启用零显存占用的原生 WinRT OCR；未就绪时会自动回退至 CPU RapidOCR。
+- 在 **设置 → 性能** 下载 PP-OCRv5 识别模型。安装标准依赖即可使用 CPU 识别，也可选用 DirectML 显卡加速。
 
 ### 方式一：从源码运行
 
@@ -122,11 +115,11 @@ python -m foxo
 
 ### 日文菜单 OCR
 
-在 **设置 → 性能 → OCR 引擎** 选择 **PP-OCRv5 mobile**，首次使用时点击下载按钮。下载约 16.6 MB，Foxo 校验 SHA-256 后将权重保存在 `models/ocr/`。该选项复用 RapidOCR 的文字检测和本地 ONNX Runtime，识别器使用模型内嵌的字符表。安装后 OCR 可以离线运行；MyMemory 等在线翻译源仍会接收识别出的文字。可随时切回 Windows 原生 OCR。[模型卡与许可](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec) · [RapidOCR 模型清单](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml)
+首次开始翻译前，在 **设置 → 性能** 下载 **PP-OCRv5 mobile**。下载约 16.6 MB，Foxo 校验 SHA-256 后将权重保存在 `models/ocr/`。该选项复用 RapidOCR 的文字检测和本地 ONNX Runtime，识别器使用模型内嵌的字符表。安装后 OCR 可以离线运行；MyMemory 等在线翻译源仍会接收识别出的文字。[模型卡与许可](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec) · [RapidOCR 模型清单](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml)
 
 **在线复核（默认关闭）**：如果本地 OCR 漏字，可在性能页启用 Google Vision 并填写已启用 Cloud Vision API 的密钥。输入框仅在本次运行保存，也可在启动前设置 `GOOGLE_VISION_API_KEY`。翻译运行时按 **F8** 或在托盘选「强制刷新画面」，每次向 Google 发送当前捕获范围的一张截图：全屏模式发整屏，窗口或选区模式发送对应的屏幕区域，可能包含遮挡它的内容。普通刷新和 F7 恢复只使用本地 OCR。识别结果进入原有词库与翻译流程。服务按图计费，超出免费额度会产生费用。[接口说明](https://docs.cloud.google.com/vision/docs/ocr) · [价格](https://cloud.google.com/vision/pricing)
 
-运行 `python -m tests.benchmark_jp_menu` 可用内置合成菜单对比本地耗时和五行识别结果。配置环境变量后，加 `--cloud` 会向 Google 发送一次相同的合成图，测量含网络往返的耗时。
+运行 `python -m tests.benchmark_jp_menu` 可用内置合成菜单测量本地识别耗时和五行文字的命中数。配置环境变量后，加 `--cloud` 会向 Google 发送一次相同的合成图，测量含网络往返的耗时。
 
 ### 游戏内推荐配置流程
 
@@ -218,9 +211,9 @@ Foxo/
 │   ├── capture.py               # 窗口枚举、mss 截图、局部块帧差与 Win32 穿透/防自捕获
 │   ├── dxgi_capture.py          # DXGI 单实例高速截图与脏矩形合并/外扩
 │   ├── hotkey.py                # Windows 全局热键 (F6 / F7 / F8)
-│   ├── ocr_winrt.py             # Windows 原生 WinRT OCR 单线程后端与行首图标剥离
+│   ├── ocr_cloud.py             # Google Vision 截图识别与文字坐标解析
 │   ├── ocr_advanced.py          # RapidOCR 多尺度识别、DirectML 线程安全与时空滤波
-│   ├── ocr_models.py            # DirectML 检测与日文 PP-OCRv4 轻量模型镜像按需下载
+│   ├── ocr_models.py            # PP-OCRv5 模型下载与校验、DirectML 检测
 │   ├── color_sampler.py         # 原位 UI 边缘底色中位数采样与高对比字色计算
 │   ├── game_pack.py             # 游戏词库包三级直替引擎与中文参考库加载
 │   ├── translation.py           # 多源翻译、AI 高并发快车道分片与 Prompt Cache 固定前缀

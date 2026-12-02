@@ -1,4 +1,4 @@
-"""后台翻译工作线程：多 OCR 后端（WinRT 原生 / RapidOCR）+ 真局部增量更新 + 原位底色采样"""
+"""后台翻译工作线程：多 OCR 后端（PP-OCRv5 / Google Vision）+ 真局部增量更新 + 原位底色采样"""
 
 import time
 import hashlib
@@ -16,7 +16,7 @@ from foxo.translation import (
 )
 from foxo.capture import (
     get_window_rect, is_window_valid, capture_fullscreen, capture_region,
-    frame_hash, frame_hash_distance, frame_hash_local_distance,
+    frame_hash, frame_hash_distance,
 )
 from foxo.color_sampler import sample_box_style
 from foxo.config import config
@@ -43,14 +43,6 @@ except ImportError:
     merge_nearby_rects = None
     pad_rects = None
 
-# WinRT Windows 原生 OCR
-try:
-    from foxo import ocr_winrt as _winrt_ocr
-    _HAS_WINRT_OCR = _winrt_ocr.is_available()
-except ImportError:
-    _winrt_ocr = None
-    _HAS_WINRT_OCR = False
-
 try:
     from foxo.translate_cache import get_batch as _cache_get_batch
     from foxo.translate_cache import put_batch as _cache_put_batch
@@ -65,25 +57,7 @@ try:
 except ImportError:
     _HAS_ADV_OCR = False
 
-try:
-    from foxo.ocr_models import (
-        is_directml_available,
-        get_japan_rec_model_paths,
-        get_v5_rec_path,
-        is_japan_rec_model_ready,
-    )
-except ImportError:
-    def is_directml_available():
-        return False
-
-    def get_v5_rec_path():
-        return None
-
-    def get_japan_rec_model_paths():
-        return None, None
-
-    def is_japan_rec_model_ready():
-        return False
+from foxo.ocr_models import get_v5_rec_path, is_directml_available
 
 _ocr_lock = threading.RLock()
 
@@ -597,7 +571,7 @@ def _clean_ocr_text(text, src_lang='ja'):
 
 
 def _is_ocr_noise_garbage(text):
-    """拦截 WinRT OCR 对 HUD/点阵/边框图标产生的 0000000、长 UID 与单字夹杂噪点"""
+    """拦截 OCR 对 HUD/点阵/边框图标产生的 0000000、长 UID 与单字夹杂噪点"""
     if not text:
         return True
     s = str(text).strip()
@@ -617,113 +591,6 @@ def _is_ocr_noise_garbage(text):
     if len(s) >= 6 and rja <= 3 and (dig + npct) / float(len(s)) >= 0.60:
         return True
     return False
-
-
-def _score_winrt_retention(ocr_res, orig_norms, src_lang, dest_lang):
-    """根据单次或分片 WinRT OCR 结果计算前缀/模糊前景文字留存比例"""
-    if not ocr_res or not orig_norms:
-        return 0.0
-
-    raw_items = []
-    for item in ocr_res:
-        if not item or len(item) < 2:
-            continue
-        t = _clean_ocr_text(item[1] or '', src_lang)
-        if not t or not _should_translate(t, src_lang, dest_lang):
-            continue
-        raw_items.append((item[0], t))
-    if not raw_items:
-        return 0.0
-
-    # 先按段落合并再与待译文本比对，避免多行段落因未合并导致漏匹配
-    merged_items = _merge_lines_into_paragraphs(raw_items)
-    cur_norms = []
-    for _box, m_text, _indices in merged_items:
-        nt = _normalize_ocr_text(m_text)
-        if nt:
-            cur_norms.append(nt)
-    for _box, r_text in raw_items:
-        nt = _normalize_ocr_text(r_text)
-        if nt and nt not in cur_norms:
-            cur_norms.append(nt)
-    if not cur_norms:
-        return 0.0
-
-    retained = 0
-    for on in orig_norms:
-        tail_on = on[len(on) // 3:] if len(on) >= 6 else ''
-        for cn in cur_norms:
-            if on == cn or (len(on) >= 2 and (on in cn or cn in on)):
-                retained += 1
-                break
-            if tail_on and len(tail_on) >= 4 and tail_on in cn:
-                retained += 1
-                break
-            if len(on) >= 4 and len(cn) >= 4:
-                sm = SequenceMatcher(None, on, cn)
-                if sm.ratio() >= 0.72:
-                    retained += 1
-                    break
-                if min(len(on), len(cn)) >= 6:
-                    matched_chars = sum(b.size for b in sm.get_matching_blocks())
-                    if matched_chars / float(min(len(on), len(cn))) >= 0.65:
-                        retained += 1
-                        break
-    return retained / float(len(orig_norms))
-
-
-def _check_text_retention_winrt(check_img, orig_texts, src_lang, dest_lang, orig_boxes=None, min_retention=None):
-    """在 AI 等待期间快速复核前景文字留存比例；快捷通道未达阈值时回退完整分片，防止误判切页闪屏"""
-    if not orig_texts or not _HAS_WINRT_OCR or _winrt_ocr is None:
-        return 0.0
-    orig_norms = [_normalize_ocr_text(t) for t in orig_texts if _normalize_ocr_text(t)]
-    if not orig_norms:
-        return 0.0
-
-    accept_thresh = (
-        float(min_retention)
-        if min_retention is not None
-        else (0.45 if len(orig_texts) <= 3 else 0.55)
-    )
-    best_score = 0.0
-    try:
-        h_img, w_img = check_img.shape[:2]
-        if orig_boxes:
-            xs = [float(p[0]) for b in orig_boxes if b for p in b]
-            ys = [float(p[1]) for b in orig_boxes if b for p in b]
-            if xs and ys:
-                rx1 = max(0, int(min(xs)) - 32)
-                ry1 = max(0, int(min(ys)) - 32)
-                rx2 = min(w_img, int(max(xs)) + 32)
-                ry2 = min(h_img, int(max(ys)) + 32)
-                crop_area = max(0, rx2 - rx1) * max(0, ry2 - ry1)
-                if crop_area > 0 and crop_area < (h_img * w_img * 0.55) and (rx2 - rx1) >= 16 and (ry2 - ry1) >= 16:
-                    crop = np.ascontiguousarray(check_img[ry1:ry2, rx1:rx2])
-                    sub_res = _winrt_ocr.recognize(crop, lang=src_lang)
-                    if sub_res:
-                        mapped_sub = [
-                            ([[float(p[0]) + rx1, float(p[1]) + ry1] for p in it[0]],
-                             it[1], it[2] if len(it) >= 3 else 0.95)
-                            for it in sub_res if it and len(it) >= 2
-                        ]
-                        best_score = max(best_score, _score_winrt_retention(mapped_sub, orig_norms, src_lang, dest_lang))
-                        if best_score >= accept_thresh:
-                            return best_score
-
-        if w_img >= 1600:
-            prep_img, _ = _prepare_winrt_image(check_img, 0.75)
-            fast_res = _winrt_ocr.recognize(prep_img, lang=src_lang)
-            if fast_res:
-                best_score = max(best_score, _score_winrt_retention(fast_res, orig_norms, src_lang, dest_lang))
-                if best_score >= accept_thresh:
-                    return best_score
-
-        full_res = _run_winrt_with_tiling(check_img, src_lang)
-        if full_res:
-            best_score = max(best_score, _score_winrt_retention(full_res, orig_norms, src_lang, dest_lang))
-    except Exception:
-        return best_score
-    return best_score
 
 
 def _has_anchored_stroke_change(prev_frame, img, anchored_items):
@@ -1035,37 +902,13 @@ def reset_ocr_engine():
 def _get_ocr():
     with _ocr_lock:
         use_dml = bool(config.get('use_directml', True)) and is_directml_available()
-        use_v5 = config.get('ocr_engine') == 'rapidocr_v5'
-        if use_v5:
-            jp_onnx, jp_dict = get_v5_rec_path(), None
-            if not jp_onnx:
-                raise RuntimeError('请在 OCR 引擎设置中下载或重新下载 PP-OCRv5 mobile 模型')
-        elif config.get('ocr_rapid_jp_model', True):
-            jp_onnx, jp_dict = get_japan_rec_model_paths()
-        else:
-            jp_onnx, jp_dict = None, None
-        sig = (use_dml, jp_onnx, jp_dict)
-
+        model_path = get_v5_rec_path()
+        if not model_path:
+            raise RuntimeError('请在设置 → 性能中下载 PP-OCRv5 mobile 模型')
+        sig = (use_dml, model_path)
         if _state.ocr_model is None or _state.ocr_model_sig != sig:
             from rapidocr_onnxruntime import RapidOCR
-            rapid_kwargs = {
-                'use_cls': False,
-                'print_verbose': False,
-            }
-            if jp_onnx:
-                rapid_kwargs['rec_model_path'] = jp_onnx
-                if jp_dict:
-                    rapid_kwargs['rec_keys_path'] = jp_dict
-            try:
-                _state.ocr_model = RapidOCR(**rapid_kwargs)
-            except Exception as e:
-                if use_v5:
-                    raise RuntimeError(f'PP-OCRv5 mobile 初始化失败: {e}') from e
-                if jp_onnx:
-                    print(f'[OCR] 加载日文模型失败，回退默认模型: {e}')
-                    _state.ocr_model = RapidOCR(use_cls=False, print_verbose=False)
-                else:
-                    raise
+            _state.ocr_model = RapidOCR(use_cls=False, print_verbose=False, rec_model_path=model_path)
             model = _state.ocr_model
             for attr in ('use_cls', 'use_angle_cls'):
                 try:
@@ -1083,215 +926,12 @@ def _get_ocr():
         return _state.ocr_model
 
 
-def _should_use_winrt(src_lang):
-    """根据配置与系统可用性决定是否使用 Windows 原生 WinRT OCR"""
-    engine_pref = config.get('ocr_engine', 'auto')
-    if engine_pref in ('rapidocr', 'rapidocr_v5'):
-        return False
-    if engine_pref == 'auto':
-        if (src_lang == 'ja'
-                and config.get('use_directml', True)
-                and config.get('ocr_rapid_jp_model', True)
-                and is_directml_available()
-                and is_japan_rec_model_ready()):
-            return False
-    if not _HAS_WINRT_OCR or _winrt_ocr is None:
-        return False
-    if engine_pref == 'winrt':
-        return _winrt_ocr.has_language(src_lang)
-    # auto 模式：当系统装有对应语言包（尤其是 ja/en/ko）时优先使用极速 WinRT OCR
-    return _winrt_ocr.has_language(src_lang)
-
-
-def _prepare_winrt_image(img, target_scale):
-    """按预设倍率预处理 WinRT OCR 输入图并返回 (处理后图像, 实际缩放比例)"""
-    if img is None or img.size == 0:
-        return img, 1.0
-    try:
-        scale_pref = float(target_scale)
-    except (TypeError, ValueError):
-        return img, 1.0
-
-    if 0.99 <= scale_pref <= 1.01:
-        return img, 1.0
-
-    h_img, w_img = img.shape[:2]
-    try:
-        import cv2
-    except ImportError:
-        return img, 1.0
-
-    if scale_pref < 0.99:
-        # 性能档仅对大图做下采样，避免把小脏矩形裁块缩糊
-        if w_img < 1280 or scale_pref <= 0.1:
-            return img, 1.0
-        new_w = max(1, int(round(w_img * scale_pref)))
-        new_h = max(1, int(round(h_img * scale_pref)))
-        resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-        return np.ascontiguousarray(resized), new_w / float(w_img)
-
-    # 精细档上采样并轻度锐化，上限封顶 3072px 以适配 WinRT 尺寸约束
-    actual_scale = min(scale_pref, 3072.0 / max(1, w_img, h_img))
-    if actual_scale <= 1.02:
-        return img, 1.0
-    new_w = max(1, int(round(w_img * actual_scale)))
-    new_h = max(1, int(round(h_img * actual_scale)))
-    up = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
-    blur = cv2.GaussianBlur(up, (0, 0), 1.0)
-    sharp = cv2.addWeighted(up, 1.25, blur, -0.25, 0)
-    return np.ascontiguousarray(sharp), new_w / float(w_img)
-
-
-def _dedupe_tiled_ocr_results(items, cut_y=None, cut_x=None, edge_tol=3.0):
-    """对分片 WinRT OCR 结果去重：按重叠比例合并同文本框，优先淘汰被切割边缘截断的残框"""
-    if not items:
-        return []
-
-    cut_ys = [float(v) for v in (cut_y or ()) if v is not None]
-    cut_xs = [float(v) for v in (cut_x or ()) if v is not None]
-
-    entries = []
-    for item in items:
-        if not item or len(item) < 2:
-            continue
-        box = item[0]
-        text = item[1]
-        conf = item[2] if len(item) >= 3 else 0.95
-        tile_id = item[3] if len(item) >= 4 else None
-        clipped = bool(item[4]) if len(item) >= 5 else False
-        if not box or not text or not str(text).strip():
-            continue
-
-        xs = [float(p[0]) for p in box]
-        ys = [float(p[1]) for p in box]
-        x1, x2 = min(xs), max(xs)
-        y1, y2 = min(ys), max(ys)
-
-        if not clipped:
-            for cy in cut_ys:
-                if abs(y1 - cy) <= edge_tol or abs(y2 - cy) <= edge_tol:
-                    clipped = True
-                    break
-        if not clipped:
-            for cx in cut_xs:
-                if abs(x1 - cx) <= edge_tol or abs(x2 - cx) <= edge_tol:
-                    clipped = True
-                    break
-
-        entries.append({
-            'box': box,
-            'text': text,
-            'conf': conf,
-            'tile_id': tile_id,
-            'clipped': clipped,
-            'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
-            'area': max(1.0, (x2 - x1) * (y2 - y1)),
-            'text_len': len(str(text).strip()),
-        })
-
-    # 优先保留未贴切割边、文本更完整、面积更大的检测框
-    entries.sort(key=lambda e: (not e['clipped'], e['text_len'], e['area']), reverse=True)
-
-    kept = []
-    for cand in entries:
-        is_dup = False
-        for prev in kept:
-            if (cand['tile_id'] is not None and prev['tile_id'] is not None
-                    and cand['tile_id'] == prev['tile_id']):
-                continue
-            iw = max(0.0, min(cand['x2'], prev['x2']) - max(cand['x1'], prev['x1']))
-            ih = max(0.0, min(cand['y2'], prev['y2']) - max(cand['y1'], prev['y1']))
-            if iw <= 0.0 or ih <= 0.0:
-                continue
-            min_w = max(1.0, min(cand['x2'] - cand['x1'], prev['x2'] - prev['x1']))
-            min_h = max(1.0, min(cand['y2'] - cand['y1'], prev['y2'] - prev['y1']))
-            if (iw / min_w) >= 0.45 and (ih / min_h) >= 0.45:
-                is_dup = True
-                break
-        if not is_dup:
-            kept.append(cand)
-
-    kept.sort(key=lambda e: (e['y1'], e['x1']))
-    return [(e['box'], e['text'], e['conf']) for e in kept]
-
-
-def _run_winrt_with_tiling(prep_img, src_lang):
-    """大图采用上下双条带分片调用 WinRT OCR，规避大插画背景导致的整帧 0 检出"""
-    if prep_img is None or prep_img.size == 0 or _winrt_ocr is None:
-        return None
-    h, w = prep_img.shape[:2]
-    if w < 1200 or h < 680:
-        return _winrt_ocr.recognize(prep_img, lang=src_lang)
-
-    def _collect_tiles(tile_specs):
-        tagged = []
-        for tile_id, (x1, y1, x2, y2, edge_cuts) in enumerate(tile_specs):
-            sub = np.ascontiguousarray(prep_img[y1:y2, x1:x2])
-            res = _winrt_ocr.recognize(sub, lang=src_lang)
-            if res is None:
-                return None
-            cut_top, cut_bottom, cut_left, cut_right = edge_cuts
-            for item in res:
-                if not item or len(item) < 2:
-                    continue
-                box, text = item[0], item[1]
-                conf = item[2] if len(item) >= 3 else 0.95
-                mapped = [[float(p[0]) + x1, float(p[1]) + y1] for p in box]
-                mxs = [p[0] for p in mapped]
-                mys = [p[1] for p in mapped]
-                bx1, bx2 = min(mxs), max(mxs)
-                by1, by2 = min(mys), max(mys)
-                clipped = (
-                    (cut_top is not None and abs(by1 - cut_top) <= 3.0)
-                    or (cut_bottom is not None and abs(by2 - cut_bottom) <= 3.0)
-                    or (cut_left is not None and abs(bx1 - cut_left) <= 3.0)
-                    or (cut_right is not None and abs(bx2 - cut_right) <= 3.0)
-                )
-                tagged.append((mapped, text, conf, tile_id, clipped))
-        return _dedupe_tiled_ocr_results(tagged)
-
-    # 阶段 1：上下双条带（带重叠防跨线切字）
-    ov_y = max(48, int(h * 0.05))
-    mid_y = h // 2
-    top_end = min(h, mid_y + ov_y)
-    bot_start = max(0, mid_y - ov_y)
-    strip_res = _collect_tiles([
-        (0, 0, w, top_end, (None, float(top_end), None, None)),
-        (0, bot_start, w, h, (float(bot_start), None, None, None)),
-    ])
-    if strip_res is None:
-        return None
-    if strip_res:
-        return strip_res
-
-    # 阶段 2 兜底：若双条带仍全空（竖向强干扰插画），切 2x2 四象限重试
-    ov_2x2 = 48
-    mid_x = w // 2
-    x_left_end = min(w, mid_x + ov_2x2)
-    x_right_start = max(0, mid_x - ov_2x2)
-    y_top_end = min(h, mid_y + ov_2x2)
-    y_bot_start = max(0, mid_y - ov_2x2)
-    return _collect_tiles([
-        (0, 0, x_left_end, y_top_end, (None, float(y_top_end), None, float(x_left_end))),
-        (x_right_start, 0, w, y_top_end, (None, float(y_top_end), float(x_right_start), None)),
-        (0, y_bot_start, x_left_end, h, (float(y_bot_start), None, None, float(x_left_end))),
-        (x_right_start, y_bot_start, w, h, (float(y_bot_start), None, float(x_right_start), None)),
-    ])
-
-
 def _run_ocr_on_image(img, src_lang, mode, use_multi_scale=False):
-    """统一 OCR 入口：支持 WinRT 原生 OCR 与 DirectML/CPU 加速 RapidOCR
+    """统一 OCR 入口：使用 DirectML/CPU 运行 PP-OCRv5
 
     Returns:
         (results_list, scale) — results_list 中每项为 (box, text, conf)
     """
-    if _should_use_winrt(src_lang):
-        prep_img, w_scale = _prepare_winrt_image(img, config.get('winrt_scale', 1.0))
-        winrt_res = _run_winrt_with_tiling(prep_img, src_lang)
-        if winrt_res is not None:
-            return winrt_res, w_scale
-
-    # RapidOCR（支持 DirectML 显卡加速与日文专用轻量模型）
     ocr_model = _get_ocr()
     ocr_kwargs = _ocr_kwargs(mode)
     gpu_active = bool(config.get('use_directml', True)) and is_directml_available()
@@ -1515,7 +1155,7 @@ class TranslationWorker(QThread):
         frame_thresh = int(config.get('frame_hash_threshold', 4))
         watch_thresh = max(frame_thresh * 3, 14)
         # 连续滚动同背景列表时 frame_hash_distance 通常在 15~24，抬高 major 阈值避免滚动期间闪屏；
-        # 真正关页/切场景（或下一轮 30ms WinRT OCR）仍会立刻清屏。
+        # 真正关页/切场景（或下一轮 OCR）仍会立刻清屏。
         major_thresh = max(frame_thresh * 7, 32)
 
         while True:
@@ -1624,15 +1264,12 @@ class TranslationWorker(QThread):
                 return
 
             # === 2. OCR 识别（支持局部脏区域增量 OCR）===
-            used_winrt = not cloud_refresh and _should_use_winrt(self.src_lang)
             if cloud_refresh:
                 engine_tag = 'Google Vision'
-            elif used_winrt:
-                engine_tag = 'WinRT'
             elif bool(config.get('use_directml', True)) and is_directml_available():
-                engine_tag = 'RapidOCR GPU'
+                engine_tag = 'PP-OCRv5 GPU'
             else:
-                engine_tag = 'RapidOCR'
+                engine_tag = 'PP-OCRv5'
             self.finished_status.emit(f'OCR 识别中 ({engine_tag})...')
 
             h_img, w_img = img.shape[:2]
@@ -1640,7 +1277,7 @@ class TranslationWorker(QThread):
             dirty_area = sum(r[2] * r[3] for r in dirty_rects)
             use_incremental = (
                 can_incremental
-                and not used_winrt
+                and not cloud_refresh
                 and bool(dirty_rects)
                 and dirty_area < total_area * 0.5
                 and prev_ocr_results is not None
@@ -1711,7 +1348,7 @@ class TranslationWorker(QThread):
                     self.recheck_needed.emit()
                     return
             elif not use_incremental:
-                use_ms = bool(config.get('enable_multi_scale', True)) and not _should_use_winrt(self.src_lang)
+                use_ms = bool(config.get('enable_multi_scale', True))
                 result, scale = _run_ocr_on_image(
                     img, self.src_lang, self.mode, use_multi_scale=use_ms
                 )
@@ -1725,7 +1362,7 @@ class TranslationWorker(QThread):
                 conf = item[2] if len(item) >= 3 else 1.0
                 if scale != 1.0:
                     box = [[p[0] / scale, p[1] / scale] for p in box]
-                if not used_winrt and not cloud_refresh:
+                if not cloud_refresh:
                     box = _tighten_rapidocr_box(box)
                 normalized_ocr.append((box, text, conf))
 
@@ -1790,7 +1427,7 @@ class TranslationWorker(QThread):
             prev_frame_hash = _state.last_frame_hash
             _state.last_frame_hash = start_frame_hash
 
-            # === 3.3 时空滤波（当确认帧数 > 1 时对 WinRT 与 RapidOCR 均生效）===
+            # === 3.3 时空滤波（当确认帧数 > 1 时对本地识别生效）===
             has_unconfirmed_texts = False
             if (not self.force_refresh
                     and config.get('enable_temporal_filter', True)
@@ -2139,8 +1776,7 @@ class TranslationWorker(QThread):
                 _fill_inflight()
 
                 frame_thresh = int(config.get('frame_hash_threshold', 4))
-                watch_thresh = max(frame_thresh * 2, 10)
-                local_watch_thresh = max(frame_thresh * 4, 18)
+                watch_thresh = max(frame_thresh * 3, 14)
                 major_thresh = max(frame_thresh * 6, 28)
                 deadline = time.time() + 45.0
                 last_watch_ts = time.monotonic()
@@ -2223,18 +1859,7 @@ class TranslationWorker(QThread):
                         if check_img is not None and start_frame_hash is not None:
                             cur_h = frame_hash(check_img)
                             dist = frame_hash_distance(cur_h, start_frame_hash)
-                            local_dist = frame_hash_local_distance(cur_h, start_frame_hash)
-                            if dist >= watch_thresh or (used_winrt and local_dist >= local_watch_thresh):
-                                if used_winrt:
-                                    min_retention = 0.45 if len(texts_only) <= 3 else 0.55
-                                    if _check_text_retention_winrt(
-                                            check_img, texts_only, self.src_lang, self.dest_lang,
-                                            orig_boxes=[b for b, _ in to_translate],
-                                            min_retention=min_retention) >= min_retention:
-                                        start_frame_hash = cur_h
-                                        continue
-                                elif dist < max(frame_thresh * 3, 14):
-                                    continue
+                            if dist >= watch_thresh:
                                 self._cancel_event.set()
                                 chunk_queue.clear()
                                 for rem_f in pending:
@@ -2336,8 +1961,7 @@ class TranslationWorker(QThread):
                     futures[fut] = orig_text
 
                 frame_thresh = int(config.get('frame_hash_threshold', 4))
-                watch_thresh = max(frame_thresh * 2, 10)
-                local_watch_thresh = max(frame_thresh * 4, 18)
+                watch_thresh = max(frame_thresh * 3, 14)
                 major_thresh = max(frame_thresh * 6, 28)
                 deadline = time.time() + 120.0
                 last_watch_ts = time.monotonic()
@@ -2378,18 +2002,7 @@ class TranslationWorker(QThread):
                         if check_img is not None and start_frame_hash is not None:
                             cur_h = frame_hash(check_img)
                             dist = frame_hash_distance(cur_h, start_frame_hash)
-                            local_dist = frame_hash_local_distance(cur_h, start_frame_hash)
-                            if dist >= watch_thresh or (used_winrt and local_dist >= local_watch_thresh):
-                                if used_winrt:
-                                    min_retention = 0.45 if len(texts_only) <= 3 else 0.55
-                                    if _check_text_retention_winrt(
-                                            check_img, texts_only, self.src_lang, self.dest_lang,
-                                            orig_boxes=[b for b, _ in to_translate],
-                                            min_retention=min_retention) >= min_retention:
-                                        start_frame_hash = cur_h
-                                        continue
-                                elif dist < max(frame_thresh * 3, 14):
-                                    continue
+                            if dist >= watch_thresh:
                                 self._cancel_event.set()
                                 for rem_f in pending_map:
                                     rem_f.cancel()

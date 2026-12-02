@@ -73,7 +73,7 @@ GITHUB_MIRRORS = (
 CURRENT_RELEASE_NOTES = (
     'Foxo v0.1.0\n'
     '- Windows 零注入外部透明覆盖层（WS_EX_TRANSPARENT | WS_EX_NOACTIVATE + WDA_EXCLUDEFROMCAPTURE 防自捕获）。\n'
-    '- 支持 DXGI 增量脏矩形截图，并支持 DirectML GPU（日文 PP-OCRv4）/ WinRT 原生 OCR / CPU RapidOCR 智能路由。\n'
+    '- 支持 DXGI 增量脏矩形截图，使用 PP-OCRv5 mobile 本地识别，可按需启用 Google Vision 复核。\n'
     '- 支持 AI 高并发极速模式（快车道分片 + SSE 流式上屏 + Prompt Cache）、三级游戏词库包与原位底色采样融合。\n'
     '- 全局热键：F6 开关翻译、F7 显隐覆盖层、F8 强制刷新当前画面。'
 )
@@ -137,10 +137,8 @@ DEFAULT_CONFIG = {
     # 性能 - 黄金级引擎 & OCR 后端
     'capture_engine': 'dxgi',           # 截图引擎: 'dxgi' | 'mss'
     'cloud_ocr_on_refresh': False,
-    'ocr_engine': 'auto',               # OCR 引擎: 'auto' | 'winrt' | 'rapidocr' | 'rapidocr_v5'
+    'ocr_engine': 'rapidocr_v5',
     'use_directml': True,               # 启用 DirectML 显卡加速 RapidOCR（需 onnxruntime-directml）
-    'ocr_rapid_jp_model': True,         # RapidOCR 优先使用日文 PP-OCRv4 轻量识别模型
-    'winrt_scale': 1.0,                 # WinRT 输入图像缩放倍率
     'ai_batch_max_items': 12,           # 非极速模式 AI 并发分片每批最大条数
     'stable_interval_ms': 500,          # 动态背景稳定后的温和轮询间隔
     'enable_cache': True,               # 翻译结果 SQLite 缓存
@@ -216,7 +214,9 @@ def load_config():
                         merged[k].update(v)
                     else:
                         merged[k] = v
-                merged.pop('preset', None)
+                for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale'):
+                    merged.pop(obsolete, None)
+                merged['ocr_engine'] = 'rapidocr_v5'
                 merged['first_run_completed'] = True
                 merged['language'] = 'zh'
                 merged['src_lang'] = 'ja'

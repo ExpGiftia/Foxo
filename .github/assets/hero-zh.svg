@@ -50,7 +50,7 @@
 
   <!-- Main Tagline -->
   <text x="40" y="148" font-family="Noto Sans SC, PingFang SC, Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#0F172A">零注入 · 反作弊安全 · 懂游戏语境的桌面翻译层</text>
-  <text x="40" y="176" font-family="Noto Sans SC, PingFang SC, Segoe UI, Microsoft YaHei, sans-serif" font-size="12.5" font-weight="500" fill="#78716C">DXGI 增量截屏 · DirectML GPU / WinRT OCR · 高并发 Prompt Cache 流式 AI</text>
+  <text x="40" y="176" font-family="Noto Sans SC, PingFang SC, Segoe UI, Microsoft YaHei, sans-serif" font-size="12.5" font-weight="500" fill="#78716C">DXGI 增量截屏 · PP-OCRv5 / Google Vision · 高并发 Prompt Cache 流式 AI</text>
 
   <!-- Pill Badges -->
   <g font-family="Noto Sans SC, PingFang SC, Segoe UI, Microsoft YaHei, sans-serif" font-size="11.5" font-weight="600">

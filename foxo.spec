@@ -38,14 +38,7 @@ hiddenimports = [
     'comtypes',
     'comtypes.client',
     'comtypes.stream',
-    'winrt.runtime',
-    'winrt.windows.media.ocr',
-    'winrt.windows.graphics.imaging',
-    'winrt.windows.storage.streams',
-    'winrt.windows.globalization',
-    'winrt.windows.foundation',
-    'winrt.windows.foundation.collections',
-] + collect_submodules('rapidocr_onnxruntime') + collect_submodules('winrt')
+] + collect_submodules('rapidocr_onnxruntime')
 
 icon_path = os.path.join(PROJ, 'assets', 'logo.png')
 

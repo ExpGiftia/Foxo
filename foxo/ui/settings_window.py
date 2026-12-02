@@ -26,6 +26,7 @@ from foxo.config import (
     config, save_config, DEFAULT_CONFIG, AI_PRESETS, PROJECT_ROOT,
     AUTHOR_NAME, AUTHOR_BILIBILI_URL, IS_FROZEN, APP_DIR,
 )
+from foxo.ocr_models import download_v5_rec_model, get_v5_rec_path, is_directml_available
 from foxo.i18n import tr
 from foxo.updater import (
     UpdateInfo,
@@ -60,12 +61,6 @@ except ImportError:
     _DXGI_AVAILABLE = False
     _capture_fullscreen_dxgi = None
 try:
-    from foxo.ocr_winrt import is_available as _winrt_is_available, get_available_languages as _winrt_langs
-    _WINRT_OCR_AVAILABLE = _winrt_is_available()
-except ImportError:
-    _WINRT_OCR_AVAILABLE = False
-    _winrt_langs = lambda: []
-try:
     from foxo.translate_cache import get_batch as _cache_get_batch  # noqa: F401
     _CACHE_AVAILABLE = True
 except ImportError:
@@ -75,29 +70,8 @@ try:
     _ADV_OCR_AVAILABLE = True
 except ImportError:
     _ADV_OCR_AVAILABLE = False
-try:
-    from foxo.ocr_models import (
-        is_directml_available,
-        is_japan_rec_model_ready,
-        download_japan_rec_model,
-        download_v5_rec_model,
-        get_v5_rec_path,
-    )
-    _DIRECTML_AVAILABLE = is_directml_available()
-except ImportError:
-    _DIRECTML_AVAILABLE = False
 
-    def is_japan_rec_model_ready():
-        return False
-
-    def get_v5_rec_path():
-        return None
-
-    def download_japan_rec_model(*_a, **_kw):
-        raise RuntimeError('ocr_models module missing')
-
-    download_v5_rec_model = download_japan_rec_model
-
+_DIRECTML_AVAILABLE = is_directml_available()
 
 # ============================================================
 # 对话框辅助：修复 WA_TranslucentBackground 主窗口弹出黑窗问题
@@ -1310,9 +1284,8 @@ class _OcrModelDownloadThread(QThread):
     finished_ok = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, use_v5, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.use_v5 = use_v5
         self._cancel_event = threading.Event()
 
     def cancel(self):
@@ -1320,11 +1293,7 @@ class _OcrModelDownloadThread(QThread):
 
     def run(self):
         try:
-            progress = self.progress.emit
-            if self.use_v5:
-                onnx_path = download_v5_rec_model(progress_cb=progress, cancel_event=self._cancel_event)
-            else:
-                onnx_path, _ = download_japan_rec_model(progress_cb=progress, cancel_event=self._cancel_event)
+            onnx_path = download_v5_rec_model(progress_cb=self.progress.emit, cancel_event=self._cancel_event)
             self.finished_ok.emit(str(onnx_path))
         except Exception as e:
             self.failed.emit(str(e))
@@ -2475,17 +2444,14 @@ class SettingsPanel(QFrame):
     # ============== 性能页 ==============
 
     def _add_engine_status_badges(self, row_layout):
-        """添加 DXGI / WinRT / GPU / 缓存可用性状态徽标"""
+        """添加 DXGI / GPU / 缓存可用性状态徽标"""
         dxgi_badge = tr('可用') if _DXGI_AVAILABLE else tr('未安装')
         dxgi_badge_color = '#10B981' if _DXGI_AVAILABLE else '#D94B4B'
-        winrt_badge = tr('可用') if _WINRT_OCR_AVAILABLE else tr('未安装')
-        winrt_badge_color = '#10B981' if _WINRT_OCR_AVAILABLE else '#D94B4B'
         dml_badge = tr('可用') if _DIRECTML_AVAILABLE else tr('未安装')
         dml_badge_color = '#10B981' if _DIRECTML_AVAILABLE else '#78716C'
         cache_badge = tr('缓存可用') if _CACHE_AVAILABLE else tr('缓存缺失')
         cache_badge_color = '#10B981' if _CACHE_AVAILABLE else '#D94B4B'
         for txt, col in (('DXGI: ' + dxgi_badge, dxgi_badge_color),
-                         ('WinRT: ' + winrt_badge, winrt_badge_color),
                          ('GPU: ' + dml_badge, dml_badge_color),
                          (cache_badge, cache_badge_color)):
             b_lbl = QLabel(txt)
@@ -2496,17 +2462,8 @@ class SettingsPanel(QFrame):
             )
             row_layout.addWidget(b_lbl)
 
-    def _on_ocr_engine_changed(self, engine_key, checked):
-        if not checked:
-            return
-        config['ocr_engine'] = engine_key
-        save_config(config)
-        reset_ocr_engine()
-        reset_dedup_state()
-        self._refresh_ocr_gpu_model_bar()
-
     def _add_ocr_gpu_model_bar(self, target_layout):
-        """在引擎选择下方展示 DirectML 显卡加速与日文 PP-OCRv4 轻量模型状态及下载入口"""
+        """在引擎选择下方展示 DirectML 显卡加速与日文 PP-OCRv5 轻量模型状态及下载入口"""
         bar = QFrame()
         bar.setObjectName('ocrModelBar')
         bar.setStyleSheet(
@@ -2522,7 +2479,7 @@ class SettingsPanel(QFrame):
         self._ocr_model_status_label.setWordWrap(True)
         bar_lay.addWidget(self._ocr_model_status_label, 1)
 
-        self._ocr_model_btn = AnimatedSecondaryButton(tr('下载日文模型 (9.3MB)'), variant='outline', radius=8)
+        self._ocr_model_btn = AnimatedSecondaryButton(tr('下载 v5 模型 (16.6 MB)'), variant='outline', radius=8)
         self._ocr_model_btn.setFont(ui_font(9.2, QFont.Bold))
         self._ocr_model_btn.setFixedHeight(30)
         self._ocr_model_btn.clicked.connect(self._on_download_ocr_model_clicked)
@@ -2537,22 +2494,21 @@ class SettingsPanel(QFrame):
         if lbl is None or btn is None:
             return
         dml_txt = tr('DirectML GPU 已就绪') if _DIRECTML_AVAILABLE else tr('DirectML 未启用（CPU 模式）')
-        use_v5 = config.get('ocr_engine') == 'rapidocr_v5'
-        ready = bool(get_v5_rec_path()) if use_v5 else is_japan_rec_model_ready()
+        ready = bool(get_v5_rec_path())
         if ready:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：已就绪' if use_v5 else '日文 PP-OCRv4 模型：已就绪'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：已就绪'))
             lbl.setStyleSheet('color: #059669; background: transparent; border: none;')
-            btn.setText(tr('PP-OCRv5 mobile' if use_v5 else '日文模型已就绪'))
+            btn.setText(tr('PP-OCRv5 mobile'))
             btn.setEnabled(False)
         else:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：未下载' if use_v5 else '日文 PP-OCRv4 模型：未下载'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：未下载'))
             lbl.setStyleSheet('color: #78716C; background: transparent; border: none;')
             downloading = _is_thread_running(self._ocr_model_download_thread)
             if downloading:
                 btn.setText(tr('下载中...'))
                 btn.setEnabled(False)
             else:
-                btn.setText(tr('下载 v5 模型 (16.6 MB)' if use_v5 else '下载日文模型 (9.3MB)'))
+                btn.setText(tr('下载 v5 模型 (16.6 MB)'))
                 btn.setEnabled(True)
 
     def _on_download_ocr_model_clicked(self):
@@ -2560,7 +2516,6 @@ class SettingsPanel(QFrame):
             return
         btn = getattr(self, '_ocr_model_btn', None)
         lbl = getattr(self, '_ocr_model_status_label', None)
-        use_v5 = config.get('ocr_engine') == 'rapidocr_v5'
         if btn is not None:
             btn.setEnabled(False)
             btn.setText(tr('下载中...'))
@@ -2568,12 +2523,12 @@ class SettingsPanel(QFrame):
             lbl.setText(tr('正在下载 OCR 模型...'))
             lbl.setStyleSheet('color: #B55E31; background: transparent; border: none;')
 
-        worker = _OcrModelDownloadThread(use_v5, parent=self)
+        worker = _OcrModelDownloadThread(parent=self)
         self._ocr_model_download_thread = worker
 
         def _on_prog(done, total):
             cur_lbl = getattr(self, '_ocr_model_status_label', None)
-            if cur_lbl is None or use_v5 != (config.get('ocr_engine') == 'rapidocr_v5'):
+            if cur_lbl is None:
                 return
             if total > 0:
                 pct = min(100, int(done * 100 / total))
@@ -2583,16 +2538,11 @@ class SettingsPanel(QFrame):
                 cur_lbl.setText(tr('正在下载 OCR 模型... {mb:.1f}MB', mb=mb))
 
         def _on_ok(_path):
-            if not use_v5:
-                config['ocr_rapid_jp_model'] = True
-                save_config(config)
             reset_ocr_engine()
             reset_dedup_state()
             self._refresh_ocr_gpu_model_bar()
 
         def _on_fail(err):
-            if use_v5 != (config.get('ocr_engine') == 'rapidocr_v5'):
-                return
             cur_lbl = getattr(self, '_ocr_model_status_label', None)
             cur_btn = getattr(self, '_ocr_model_btn', None)
             if cur_lbl is not None:
@@ -2606,8 +2556,6 @@ class SettingsPanel(QFrame):
             self._retiring_threads.discard(w)
             if self._ocr_model_download_thread is w:
                 self._ocr_model_download_thread = None
-                if use_v5 != (config.get('ocr_engine') == 'rapidocr_v5'):
-                    self._refresh_ocr_gpu_model_bar()
             w.deleteLater()
 
         worker.progress.connect(_on_prog)
@@ -2618,38 +2566,6 @@ class SettingsPanel(QFrame):
 
     def _add_engine_selectors(self, target_layout):
         """添加 OCR 引擎与截图引擎单选组"""
-        # OCR 引擎选择（紧凑命名，防止撑宽卡片裁切右侧滑条数值）
-        ocr_row = QGridLayout()
-        ocr_row.setSpacing(10)
-        ocr_lbl = QLabel(tr('OCR 引擎'))
-        ocr_lbl.setFont(ui_font(10.0, QFont.Medium))
-        ocr_lbl.setStyleSheet('color: #44403C;')
-        ocr_lbl.setMinimumWidth(94)
-        ocr_lbl.setMaximumWidth(94)
-        ocr_row.addWidget(ocr_lbl, 0, 0, 2, 1)
-        self._ocr_engine_group = QButtonGroup(self)
-        self._ocr_engine_group.setExclusive(True)
-        cur_ocr = config.get('ocr_engine', 'auto')
-        choices = (
-            ('auto', tr('自动推荐'), tr('具备显卡加速与日文模型时自动优先 RapidOCR GPU，否则优先 WinRT 原生 OCR')),
-            ('winrt', tr('Windows 原生'), tr('仅使用系统 WinRT OCR，零显存占用')),
-            ('rapidocr', tr('RapidOCR (日文/GPU)'), tr('使用 RapidOCR 本地推理，开启显卡加速与日文模型时抗描边准确度最高')),
-            ('rapidocr_v5', 'PP-OCRv5 mobile', tr('本地识别日文菜单，首次使用需下载模型')),
-        )
-        for i, (key, name, tip) in enumerate(choices):
-            rb = QRadioButton(name)
-            rb.setToolTip(tip)
-            rb.setFont(ui_font(10.0, QFont.Medium))
-            if key == 'winrt' and not _WINRT_OCR_AVAILABLE:
-                rb.setEnabled(False)
-            else:
-                rb.setChecked(cur_ocr == key)
-            rb.toggled.connect(lambda checked, k=key: self._on_ocr_engine_changed(k, checked))
-            self._ocr_engine_group.addButton(rb)
-            ocr_row.addWidget(rb, i // 2, 1 + i % 2)
-        ocr_row.setColumnStretch(3, 1)
-        target_layout.addLayout(ocr_row)
-
         # 截图引擎选择（单选）
         cap_row = QHBoxLayout()
         cap_row.setSpacing(10)
@@ -2841,7 +2757,7 @@ class SettingsPanel(QFrame):
         gold_lay.addLayout(gold_title_row)
 
         gold_desc = QLabel(tr(
-            '通过 DXGI 高速截图、Windows 原生 OCR（日文极速）、局部脏矩形增量更新与 SQLite 缓存，'
+            '通过 DXGI 高速截图、PP-OCRv5 本地识别、局部脏矩形增量更新与 SQLite 缓存，'
             '在全屏和游戏窗口模式下实现「固定 UI 稳住不闪 + 详情实时刷新」。'
         ))
         gold_desc.setFont(ui_font(9.5, QFont.Medium))
@@ -2856,8 +2772,6 @@ class SettingsPanel(QFrame):
         gold_items = [
             ('显卡加速 OCR (DirectML)', '使用独显/核显加速 RapidOCR，免去纯 CPU 高耗时推理',
                 'use_directml', True, _DIRECTML_AVAILABLE),
-            ('日文 PP-OCRv4 轻量模型', 'RapidOCR 优先加载日文专用识别模型，显著提升假名与描边字准确率',
-                'ocr_rapid_jp_model', True, True),
             ('翻译结果缓存', 'SQLite 持久化缓存翻译结果，重复内容 0 延迟',
                 'enable_cache', True, _CACHE_AVAILABLE),
             ('增量 OCR（脏矩形）', '全屏与游戏窗口均生效：固定 UI 不重算，仅刷新像素变化区域',
@@ -3129,7 +3043,7 @@ class SettingsPanel(QFrame):
     def _on_perf_toggle(self, key, value):
         config[key] = value
         save_config(config)
-        if key in ('use_directml', 'ocr_rapid_jp_model'):
+        if key == 'use_directml':
             reset_ocr_engine()
             reset_dedup_state()
             self._refresh_ocr_gpu_model_bar()
@@ -4126,9 +4040,8 @@ class SettingsPanel(QFrame):
         info_lines = [
             f'版本: Foxo v{__version__}',
             f'DXGI 可用: {"是" if dxgi_ok() else "否"}',
-            f'WinRT 原生 OCR 可用: {"是 (" + ", ".join(_winrt_langs()) + ")" if _WINRT_OCR_AVAILABLE else "否"}',
             f'当前翻译源: {config.get("translation_source", "unknown")}',
-            f'OCR 引擎: {config.get("ocr_engine", "auto")}',
+            f'本地 PP-OCRv5 mobile: {"已就绪" if get_v5_rec_path() else "未下载"}',
             f'截图引擎: {config.get("capture_engine", "unknown")}',
             f'界面语言: {config.get("language", "zh")}',
         ]
@@ -4334,10 +4247,8 @@ class SettingsWindow(QWidget):
             import threading
             def _warmup():
                 try:
-                    from foxo.worker import _should_use_winrt, _get_ocr, _ocr_kwargs
-                    src_lang = config.get('src_lang', 'ja')
-                    if _should_use_winrt(src_lang):
-                        # WinRT 原生 OCR 无需重型 ONNX 预热
+                    from foxo.worker import _get_ocr, _ocr_kwargs
+                    if not get_v5_rec_path():
                         return
                     import numpy as np
                     ocr = _get_ocr()
@@ -5135,6 +5046,11 @@ class SettingsWindow(QWidget):
         self.start_translation()
 
     def start_translation(self):
+        if not get_v5_rec_path():
+            self.status_label.setText(tr('请在设置 → 性能中下载 PP-OCRv5 mobile 模型'))
+            if not self.isVisible():
+                self.restore_from_tray()
+            return
         if hasattr(self, 'settings_panel') and self.settings_panel.current_provider == 'ai':
             ai_cfg = config.get('ai') or {}
             warmup_ai_connection(ai_cfg.get('base_url', ''), ai_cfg.get('api_key', ''))
@@ -5146,10 +5062,6 @@ class SettingsWindow(QWidget):
         if self.mode == 'fullscreen':
             self.overlay.set_fullscreen()
         self.hide()
-        self.tray.showMessage(
-            tr('Foxo'), tr('翻译已开始，设置窗口已隐藏\n右键托盘图标可恢复'),
-            QSystemTrayIcon.Information, 3000
-        )
         self._last_frame_hash = None
         self._pending_change_frames = 0  # 连续变化帧计数
         self._recheck_pending = False

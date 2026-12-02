@@ -46,7 +46,7 @@
   <text x="124" y="102" font-family="Noto Sans SC, PingFang SC, Segoe UI, sans-serif" font-size="13.5" font-weight="500" fill="#78716C">Real-time In-Place OCR Overlay Translator for PC Games</text>
 
   <text x="40" y="148" font-family="Noto Sans SC, PingFang SC, Segoe UI, sans-serif" font-size="18.5" font-weight="700" fill="#0F172A">Zero-Injection, Anti-Cheat Safe Game Translation</text>
-  <text x="40" y="176" font-family="Noto Sans SC, PingFang SC, Segoe UI, sans-serif" font-size="12.5" font-weight="500" fill="#78716C">DXGI Dirty-Rect · DirectML GPU / WinRT OCR · Turbo Prompt-Cache AI</text>
+  <text x="40" y="176" font-family="Noto Sans SC, PingFang SC, Segoe UI, sans-serif" font-size="12.5" font-weight="500" fill="#78716C">DXGI Dirty-Rect · PP-OCRv5 / Google Vision · Turbo Prompt-Cache AI</text>
 
   <g font-family="Noto Sans SC, PingFang SC, Segoe UI, sans-serif" font-size="11.5" font-weight="600">
     <rect x="40" y="202" width="106" height="28" rx="14" fill="#FDF5EE" stroke="#F5D8C0" stroke-width="1"/>

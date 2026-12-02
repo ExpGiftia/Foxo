@@ -1,4 +1,4 @@
-"""Foxo 核心功能测试：日文过滤、段落合并、局部脏矩形增量更新、原位底色采样、WinRT OCR"""
+"""Foxo 核心功能测试：日文过滤、段落合并、局部脏矩形增量更新、原位底色采样、本地 OCR"""
 
 import unittest
 import numpy as np
@@ -106,38 +106,6 @@ class TestAdaptiveColorSampler(unittest.TestCase):
         style = sample_box_style(img, box)
         self.assertEqual(style['bg'], (24, 30, 44))
         self.assertEqual(style['fg'], '#f8fafc')
-
-
-class TestWinRTOcrIntegration(unittest.TestCase):
-    def test_winrt_ocr_recognizes_japanese_if_available(self):
-        from foxo import ocr_winrt
-        if not ocr_winrt.is_available() or not ocr_winrt.has_language('ja'):
-            self.skipTest('WinRT Japanese OCR not available in this environment')
-
-        from PIL import Image, ImageDraw, ImageFont
-        import os
-
-        img = Image.new('RGB', (480, 120), color=(245, 245, 245))
-        draw = ImageDraw.Draw(img)
-        font_candidates = [
-            r'C:\Windows\Fonts\meiryo.ttc',
-            r'C:\Windows\Fonts\msgothic.ttc',
-            r'C:\Windows\Fonts\YuGothM.ttc',
-            r'C:\Windows\Fonts\msyh.ttc',
-        ]
-        font = None
-        for fp in font_candidates:
-            if os.path.exists(fp):
-                font = ImageFont.truetype(fp, 36)
-                break
-        if font is None:
-            self.skipTest('No CJK system font found for synthetic OCR test')
-
-        draw.text((30, 35), '攻撃力アップ', fill=(20, 20, 20), font=font)
-        res = ocr_winrt.recognize(np.array(img), lang='ja')
-        self.assertIsNotNone(res)
-        combined = ''.join(t for _, t, _ in res)
-        self.assertIn('攻撃力', combined)
 
 
 class TestOverlayDpiCoordinates(unittest.TestCase):
@@ -1003,63 +971,20 @@ class TestPresetDifferentiation(unittest.TestCase):
                 loaded = config_mod.load_config()
             self.assertNotIn('preset', loaded)
 
-    def test_prepare_winrt_image_scales_and_caps_correctly(self):
-        from foxo.worker import _prepare_winrt_image
 
-        big = np.zeros((1080, 1920, 3), dtype=np.uint8)
-        small_crop = np.zeros((200, 400, 3), dtype=np.uint8)
-        mid = np.zeros((600, 800, 3), dtype=np.uint8)
-        qhd = np.zeros((1440, 2560, 3), dtype=np.uint8)
-
-        out_fast, s_fast = _prepare_winrt_image(big, 0.75)
-        self.assertEqual(out_fast.shape[:2], (810, 1440))
-        self.assertAlmostEqual(s_fast, 0.75, places=3)
-
-        out_crop, s_crop = _prepare_winrt_image(small_crop, 0.75)
-        self.assertEqual(out_crop.shape[:2], (200, 400))
-        self.assertEqual(s_crop, 1.0)
-
-        out_bal, s_bal = _prepare_winrt_image(big, 1.0)
-        self.assertEqual(out_bal.shape[:2], (1080, 1920))
-        self.assertEqual(s_bal, 1.0)
-
-        out_acc, s_acc = _prepare_winrt_image(mid, 1.5)
-        self.assertEqual(out_acc.shape[:2], (900, 1200))
-        self.assertAlmostEqual(s_acc, 1.5, places=3)
-
-        out_cap, s_cap = _prepare_winrt_image(qhd, 1.5)
-        self.assertEqual(out_cap.shape[:2], (1728, 3072))
-        self.assertAlmostEqual(s_cap, 1.2, places=3)
-
-    def test_winrt_ocr_applies_preset_scale_and_temporal_confirm(self):
+    def test_local_ocr_waits_for_two_confirmed_frames(self):
         from unittest.mock import patch
         from PySide6.QtWidgets import QApplication
         from foxo import worker as worker_mod
         from foxo.config import config
 
         app = QApplication.instance() or QApplication([])
-        orig_scale = config.get('winrt_scale')
         orig_temp = config.get('temporal_confirm_frames')
         orig_pack = config.get('active_game_pack')
-        seen_shapes = []
-
-        def _fake_winrt(img_in, lang='ja'):
-            seen_shapes.append(img_in.shape[:2])
-            return [([[15, 15], [150, 15], [150, 45], [15, 45]], '攻撃力アップ', 0.95)]
-
+        img = np.zeros((400, 600, 3), dtype=np.uint8)
+        rows = [([[15, 15], [150, 15], [150, 45], [15, 45]], '攻撃力アップ', 0.95)]
         try:
-            config['winrt_scale'] = 1.5
-            img = np.zeros((400, 600, 3), dtype=np.uint8)
-            with patch.object(worker_mod, '_should_use_winrt', return_value=True), \
-                 patch.object(worker_mod._winrt_ocr, 'recognize', side_effect=_fake_winrt):
-                res, scale = worker_mod._run_ocr_on_image(img, 'ja', 'fullscreen')
-            self.assertEqual(seen_shapes[-1], (600, 900))
-            self.assertAlmostEqual(scale, 1.5, places=3)
-            self.assertEqual(len(res), 1)
-
-            # accurate 档 temporal_confirm_frames=2 在 WinRT 下同样需要 2 帧确认
             worker_mod.reset_dedup_state()
-            config['winrt_scale'] = 1.0
             config['temporal_confirm_frames'] = 2
             config['active_game_pack'] = 'none'
 
@@ -1073,8 +998,7 @@ class TestPresetDifferentiation(unittest.TestCase):
             with patch.dict(config, {'ai': {'base_url': 'http://localhost', 'model': 'test'}}), \
                  patch.object(worker_mod, '_HAS_DXGI', False), \
                  patch.object(worker_mod, '_HAS_CACHE', False), \
-                 patch.object(worker_mod, '_should_use_winrt', return_value=True), \
-                 patch.object(worker_mod._winrt_ocr, 'recognize', side_effect=_fake_winrt), \
+                 patch.object(worker_mod, '_run_ocr_on_image', return_value=(rows, 1.0)), \
                  patch('foxo.translation.translate_ai_chunk', return_value=({0: '攻击力提升'}, '')):
                 w1.run()
                 self.assertEqual(emitted1, [])
@@ -1088,7 +1012,6 @@ class TestPresetDifferentiation(unittest.TestCase):
                 w2.run()
                 self.assertEqual(emitted2, ['攻击力提升'])
         finally:
-            config['winrt_scale'] = orig_scale
             config['temporal_confirm_frames'] = orig_temp
             config['active_game_pack'] = orig_pack
             worker_mod.reset_dedup_state()
@@ -1194,94 +1117,6 @@ class TestDirtyRectExpansionAndAdaptiveOverlay(unittest.TestCase):
         local_dist = frame_hash_local_distance(h1, h2)
         self.assertLessEqual(global_dist, 3)
         self.assertGreaterEqual(local_dist, 6)
-
-    def test_winrt_tiling_splits_large_frame_and_dedupes_overlap(self):
-        """1920x1080 大图应拆为上下双条带调用 WinRT，回映射下半区纵坐标并淘汰切边残框"""
-        from unittest.mock import patch
-        from foxo import worker as worker_mod
-
-        img = np.zeros((1080, 1920, 3), dtype=np.uint8)
-        calls = []
-
-        # mid_y = 540, ov_y = max(48, int(1080 * 0.05)) = 54 -> 上条带 0..594，下条带 486..1080
-        def _fake_recognize(sub_img, lang='ja'):
-            calls.append(sub_img.shape[:2])
-            if len(calls) == 1:
-                # 上条带：返回顶部文本、重叠区完整文本、贴近下切边 594 的残框
-                return [
-                    ([[30, 20], [160, 20], [160, 50], [30, 50]], 'クエスト', 0.95),
-                    ([[200, 520], [420, 520], [420, 548], [200, 548]], '中央のタイトル', 0.95),
-                    ([[200, 580], [320, 580], [320, 594], [200, 594]], '途中で切', 0.95),
-                ]
-            # 下条带 (local y + 486)：重叠区返回同一文本，580..608 返回完整版，底部返回按钮文本
-            return [
-                ([[200, 34], [420, 34], [420, 62], [200, 62]], '中央のタイトル', 0.95),
-                ([[200, 94], [440, 94], [440, 122], [200, 122]], '途中で切れない全文', 0.95),
-                ([[700, 414], [920, 414], [920, 444], [700, 444]], 'ターゲットを確認', 0.95),
-            ]
-
-        with patch.object(worker_mod._winrt_ocr, 'recognize', side_effect=_fake_recognize):
-            res = worker_mod._run_winrt_with_tiling(img, 'ja')
-
-        self.assertEqual(calls, [(594, 1920), (594, 1920)])
-        texts = [t for _, t, _ in res]
-        self.assertEqual(
-            texts,
-            ['クエスト', '中央のタイトル', '途中で切れない全文', 'ターゲットを確認'],
-        )
-        # 下半区坐标已回映射至全图 y=900..930
-        self.assertAlmostEqual(res[-1][0][0][1], 900.0, delta=1.0)
-
-    def test_winrt_skips_narrow_dirty_rect_slicing(self):
-        """WinRT 路径下局部画面变化不得走窄脏矩形裁切切碎文字，静止帧仍直接跳过"""
-        from unittest.mock import patch
-        from PySide6.QtWidgets import QApplication
-        from foxo import worker as worker_mod
-        from foxo.config import config
-
-        app = QApplication.instance() or QApplication([])
-        worker_mod.reset_dedup_state()
-        orig_pack = config.get('active_game_pack')
-        orig_cache = config.get('enable_cache')
-        orig_inc = config.get('enable_incremental_ocr')
-        orig_temp = config.get('temporal_confirm_frames')
-        seen_shapes = []
-
-        def _fake_ocr(im, src_lang, mode, use_multi_scale=False):
-            seen_shapes.append(im.shape[:2])
-            return [([[200, 220], [520, 220], [520, 250], [200, 250]], '森のなかの道に沿って、進み続ける。', 0.95)], 1.0
-
-        try:
-            config['active_game_pack'] = 'none'
-            config['enable_cache'] = False
-            config['enable_incremental_ocr'] = True
-            config['temporal_confirm_frames'] = 1
-
-            f1 = np.full((720, 1280, 3), 240, dtype=np.uint8)
-            f2 = f1.copy()
-            f2[220:250, 200:360] = 40  # 仅局部区域变化
-
-            with patch.object(worker_mod, '_HAS_DXGI', False), \
-                 patch.object(worker_mod, '_should_use_winrt', return_value=True), \
-                 patch.object(worker_mod, '_run_ocr_on_image', side_effect=_fake_ocr), \
-                 patch('foxo.translation.translate_ai_chunk', return_value=({0: '沿着森林中的道路继续前进。'}, '')):
-                w1 = worker_mod.TranslationWorker('ja', 'zh-CN', mode='fullscreen', provider='ai', initial_frame=f1)
-                w1.run()
-                w2 = worker_mod.TranslationWorker('ja', 'zh-CN', mode='fullscreen', provider='ai', initial_frame=f2)
-                w2.run()
-                # 第二帧虽然只有局部变化，WinRT 仍传入整帧 (720, 1280) 而不是裁碎的脏块
-                self.assertEqual(seen_shapes, [(720, 1280), (720, 1280)])
-
-                # 第三帧完全静止时，由 compute_dirty_rects==[] 直接跳过 OCR
-                w3 = worker_mod.TranslationWorker('ja', 'zh-CN', mode='fullscreen', provider='ai', initial_frame=f2.copy())
-                w3.run()
-                self.assertEqual(len(seen_shapes), 2)
-        finally:
-            config['active_game_pack'] = orig_pack
-            config['enable_cache'] = orig_cache
-            config['enable_incremental_ocr'] = orig_inc
-            config['temporal_confirm_frames'] = orig_temp
-            worker_mod.reset_dedup_state()
 
 
 class TestSubtitleStabilitySharpOverlayAndTTFT(unittest.TestCase):
@@ -1539,9 +1374,7 @@ class TestSpeedInterruptAndStability(unittest.TestCase):
         try:
             with patch.object(worker_mod, '_HAS_DXGI', False), \
                  patch.object(worker_mod, '_HAS_CACHE', False), \
-                 patch.object(worker_mod, '_should_use_winrt', return_value=True), \
                  patch.object(worker_mod, '_run_ocr_on_image', return_value=(ocr_res, 1.0)), \
-                 patch.object(worker_mod, '_check_text_retention_winrt', return_value=0.0), \
                  patch.object(w, '_grab_check_frame', return_value=('ok', frame_local_switch)), \
                  patch('foxo.translation.translate_ai_chunk', side_effect=_slow_ai):
                 w.run()
@@ -1814,31 +1647,6 @@ class TestSpeedInterruptAndStability(unittest.TestCase):
             ov.hide_overlay()
             ov.close()
 
-    def test_retention_fast_path_low_score_falls_back_to_full_tiling_no_false_flash(self):
-        """0.75x 快捷留存识别漏检未达阈值时，必须回退完整分片核验，避免误判切页引起闪屏"""
-        from unittest.mock import patch
-        from foxo import worker as worker_mod
-
-        img_1080p = np.zeros((1080, 1920, 3), dtype=np.uint8)
-        orig_texts = ['クエスト確認', 'スキル編成', '装備一覧', 'ターゲット詳細']
-        fast_only = [([[100, 100], [240, 100], [240, 130], [100, 130]], 'クエスト確認', 0.95)]
-        full_all = [
-            ([[100, 100], [240, 100], [240, 130], [100, 130]], 'クエスト確認', 0.95),
-            ([[100, 200], [240, 200], [240, 230], [100, 230]], 'スキル編成', 0.95),
-            ([[100, 700], [240, 700], [240, 730], [100, 730]], '装備一覧', 0.95),
-            ([[100, 820], [260, 820], [260, 850], [100, 850]], 'ターゲット詳細', 0.95),
-        ]
-
-        with patch.object(worker_mod, '_HAS_WINRT_OCR', True), \
-             patch.object(worker_mod._winrt_ocr, 'recognize', return_value=fast_only) as mock_fast, \
-             patch.object(worker_mod, '_run_winrt_with_tiling', return_value=full_all) as mock_tile:
-            score = worker_mod._check_text_retention_winrt(
-                img_1080p, orig_texts, 'ja', 'zh-CN', orig_boxes=None, min_retention=0.55
-            )
-
-        self.assertGreaterEqual(mock_fast.call_count, 1)
-        self.assertEqual(mock_tile.call_count, 1)
-        self.assertAlmostEqual(score, 1.0, places=3)
 
     def test_single_frame_drop_shield_does_not_freeze_vanished_text_on_static_page(self):
         """浅底细字真实消失不得被单帧漏检保护误留；触发 1 帧保护时须置空 prev_frame 防锁死"""
@@ -2039,33 +1847,6 @@ class TestSpeedInterruptAndStability(unittest.TestCase):
         self.assertTrue(_is_untranslated_echo('テスト', '0000000', 'ja', 'zh-CN'))
         self.assertFalse(_is_untranslated_echo('テスト', '100000', 'ja', 'zh-CN'))
 
-    def test_winrt_trim_leading_icon_words_tightens_box(self):
-        """WinRT 行首与正文分离的图标词元应被移除，真实数字+量词组合保持不变"""
-        from types import SimpleNamespace
-        from foxo.ocr_winrt import _trim_leading_icon_words
-
-        w_icon = SimpleNamespace(
-            text='9',
-            bounding_rect=SimpleNamespace(x=100.0, y=200.0, width=16.0, height=20.0),
-        )
-        w_body = SimpleNamespace(
-            text='観測で獲得',
-            bounding_rect=SimpleNamespace(x=128.0, y=200.0, width=100.0, height=20.0),
-        )
-        trimmed = _trim_leading_icon_words([w_icon, w_body])
-        self.assertEqual([w.text for w in trimmed], ['観測で獲得'])
-
-        w_num = SimpleNamespace(
-            text='1',
-            bounding_rect=SimpleNamespace(x=100.0, y=200.0, width=12.0, height=20.0),
-        )
-        w_cnt = SimpleNamespace(
-            text='回観測',
-            bounding_rect=SimpleNamespace(x=124.0, y=200.0, width=60.0, height=20.0),
-        )
-        kept = _trim_leading_icon_words([w_num, w_cnt])
-        self.assertEqual([w.text for w in kept], ['1', '回観測'])
-
 
 class TestTranslationTestDialogAndCentering(unittest.TestCase):
     def test_translation_test_dialog_displays_live_ttft_speed_and_retests(self):
@@ -2232,83 +2013,15 @@ class TestTranslationTestDialogAndCentering(unittest.TestCase):
 
 
 class TestDirectMlJapaneseOcrAndBoundedAiConcurrency(unittest.TestCase):
-    def test_ocr_models_path_resolution_and_mirror_fallback_download(self):
-        import os
-        import tempfile
-        from unittest.mock import MagicMock, patch
-        from foxo import ocr_models
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(ocr_models._config_mod, 'OCR_MODELS_DIR', tmpdir), \
-                 patch.object(ocr_models._config_mod, 'BUNDLE_DIR', tmpdir):
-                self.assertFalse(ocr_models.is_japan_rec_model_ready())
-                self.assertEqual(ocr_models.get_japan_rec_model_paths(), (None, None))
 
-                fail_resp = MagicMock()
-                fail_resp.status_code = 503
-                onnx_payload = b'O' * (ocr_models.JAPAN_REC_MIN_BYTES + 10)
-                dict_payload = 'あ\nい\nう\n'.encode('utf-8') * 30
-
-                onnx_resp = MagicMock()
-                onnx_resp.status_code = 200
-                onnx_resp.headers = {'content-length': str(len(onnx_payload))}
-                onnx_resp.iter_content.return_value = [onnx_payload[:600000], onnx_payload[600000:]]
-
-                dict_resp = MagicMock()
-                dict_resp.status_code = 200
-                dict_resp.headers = {'content-length': str(len(dict_payload))}
-                dict_resp.iter_content.return_value = [dict_payload]
-
-                with patch('foxo.ocr_models.requests.get', side_effect=[fail_resp, onnx_resp, dict_resp]):
-                    p_onnx, p_dict = ocr_models.download_japan_rec_model()
-
-                self.assertTrue(os.path.isfile(p_onnx))
-                self.assertTrue(os.path.isfile(p_dict))
-                self.assertFalse(os.path.exists(p_onnx + '.tmp'))
-                self.assertTrue(ocr_models.is_japan_rec_model_ready())
-                self.assertEqual(ocr_models.get_japan_rec_model_paths(), (p_onnx, p_dict))
-
-    def test_should_use_winrt_auto_prefers_directml_jp_model_and_falls_back(self):
-        from unittest.mock import patch
-        from foxo import worker as worker_mod
-        from foxo.config import config
-
-        orig_engine = config.get('ocr_engine')
-        orig_dml = config.get('use_directml')
-        orig_jp = config.get('ocr_rapid_jp_model')
-        try:
-            config['ocr_engine'] = 'auto'
-            config['use_directml'] = True
-            config['ocr_rapid_jp_model'] = True
-
-            with patch.object(worker_mod, '_HAS_WINRT_OCR', True), \
-                 patch.object(worker_mod._winrt_ocr, 'has_language', return_value=True), \
-                 patch.object(worker_mod, 'is_directml_available', return_value=True), \
-                 patch.object(worker_mod, 'is_japan_rec_model_ready', return_value=True):
-                self.assertFalse(worker_mod._should_use_winrt('ja'))
-                # 用户显式强制 WinRT 时仍走 WinRT
-                config['ocr_engine'] = 'winrt'
-                self.assertTrue(worker_mod._should_use_winrt('ja'))
-                # 切回 auto 后关闭 DirectML -> 自动回退 WinRT
-                config['ocr_engine'] = 'auto'
-                config['use_directml'] = False
-                self.assertTrue(worker_mod._should_use_winrt('ja'))
-                # 显式指定 RapidOCR -> 始终返回 False
-                config['ocr_engine'] = 'rapidocr'
-                self.assertFalse(worker_mod._should_use_winrt('ja'))
-        finally:
-            config['ocr_engine'] = orig_engine
-            config['use_directml'] = orig_dml
-            config['ocr_rapid_jp_model'] = orig_jp
-
-    def test_get_ocr_passes_japan_model_and_rebuilds_on_config_toggle(self):
+    def test_get_ocr_uses_v5_and_rebuilds_on_directml_toggle(self):
         from unittest.mock import MagicMock, patch
         import rapidocr_onnxruntime
         from foxo import worker as worker_mod
         from foxo.config import config
 
         orig_dml = config.get('use_directml')
-        orig_jp = config.get('ocr_rapid_jp_model')
         calls = []
 
         def _fake_rapid(**kwargs):
@@ -2320,17 +2033,16 @@ class TestDirectMlJapaneseOcrAndBoundedAiConcurrency(unittest.TestCase):
         try:
             worker_mod.reset_ocr_engine()
             config['use_directml'] = True
-            config['ocr_rapid_jp_model'] = True
             with patch.object(rapidocr_onnxruntime, 'RapidOCR', side_effect=_fake_rapid), \
                  patch.object(worker_mod, 'is_directml_available', return_value=True), \
-                 patch.object(worker_mod, 'get_japan_rec_model_paths', return_value=('/tmp/jp.onnx', '/tmp/jp.txt')):
+                 patch.object(worker_mod, 'get_v5_rec_path', return_value='/tmp/v5.onnx'):
                 m1 = worker_mod._get_ocr()
                 m2 = worker_mod._get_ocr()
                 self.assertIs(m1, m2)
                 self.assertEqual(len(calls), 1)
                 self.assertIs(calls[0]['use_cls'], False)
-                self.assertEqual(calls[0]['rec_model_path'], '/tmp/jp.onnx')
-                self.assertEqual(calls[0]['rec_keys_path'], '/tmp/jp.txt')
+                self.assertEqual(calls[0]['rec_model_path'], '/tmp/v5.onnx')
+                self.assertNotIn('rec_keys_path', calls[0])
                 self.assertEqual(m1.text_rec.rec_batch_num, 16)
 
                 # 切换 DirectML 开关后应重建引擎并调整 batch_num
@@ -2342,7 +2054,6 @@ class TestDirectMlJapaneseOcrAndBoundedAiConcurrency(unittest.TestCase):
         finally:
             worker_mod.reset_ocr_engine()
             config['use_directml'] = orig_dml
-            config['ocr_rapid_jp_model'] = orig_jp
 
     def test_worker_ai_bounded_concurrency_caps_inflight_requests(self):
         import threading
@@ -2401,7 +2112,6 @@ class TestDirectMlJapaneseOcrAndBoundedAiConcurrency(unittest.TestCase):
         try:
             with patch.object(worker_mod, '_HAS_DXGI', False), \
                  patch.object(worker_mod, '_HAS_CACHE', False), \
-                 patch.object(worker_mod, '_should_use_winrt', return_value=True), \
                  patch.object(worker_mod, '_run_ocr_on_image', return_value=(ocr_res, 1.0)), \
                  patch.object(w, '_grab_check_frame', return_value=('ok', frame)), \
                  patch('foxo.translation.translate_ai_chunk', side_effect=_fake_chunk):

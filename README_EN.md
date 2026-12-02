@@ -11,7 +11,7 @@
 <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-DC7B45?style=flat-square&labelColor=292524" alt="Windows 10 / 11">
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
-<img src="https://img.shields.io/badge/OCR-DirectML%20GPU%20%C2%B7%20PP--OCRv4%20%2F%20WinRT-57534E?style=flat-square&labelColor=292524" alt="DirectML GPU PP-OCRv4 and WinRT OCR">
+<img src="https://img.shields.io/badge/OCR-PP--OCRv5%20%2F%20Google%20Vision-57534E?style=flat-square&labelColor=292524" alt="PP-OCRv5 and Google Vision">
 <img src="https://img.shields.io/badge/Version-v0.1.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.1.0">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
 
@@ -49,21 +49,16 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 | Component | Default Setting | Behavior |
 | :--- | :--- | :--- |
 | **OCR Resolution** | Fullscreen `1280 px` / Subtitle `896 px` | Crisp small outlined text; `unclip_ratio=1.5/1.4` + box tightening match native glyph height |
-| **GPU & JP OCR** | `DirectML GPU` + `japan_PP-OCRv4` | Auto-prioritizes GPU Japanese recognition + dirty-rect incremental crop; falls back cleanly to WinRT |
+| **Menu OCR** | PP-OCRv5 mobile | Automatic refresh runs locally. Enable Google Vision for manual review with F8. |
 | **Polling Cadence** | Fullscreen `150 ms` / Subtitle `100 ms` / Stable `500 ms` | Instant 1-frame trigger on menu switches with quiet 3D background anchoring |
 | **AI Turbo Concurrency** | `16` max concurrent · `2` short items/chunk | Longest-first 1-item fast lane for long lines while sharing one Prompt Cache prefix |
 | **Game Pack** | `azur_promilia` active (`86%` fuzzy threshold) | 354 terms + 247 skill/anima/gear direct replacements resolved at 0ms |
-
-### DirectML GPU Acceleration & JP PP-OCRv4 Routing
-
-- **Smart Routing (`ocr_engine='auto'`)**: When both `DirectML` GPU (`onnxruntime-directml`, supporting NVIDIA, AMD, and Intel GPUs) and the lightweight Japanese PP-OCRv4 recognition model (`models/ocr/japan_PP-OCRv4_rec_mobile.onnx`) are ready, Foxo automatically prioritizes GPU-accelerated RapidOCR (`enable_mem_pattern=False` + thread-safe inference) for low latency and strong accuracy on stylized/outlined fonts, falling back automatically to zero-VRAM Windows WinRT OCR or CPU RapidOCR when unavailable.
-- **One-Click Mirror Download**: Weights are not bundled into the repo; download the Japanese PP-OCRv4 model and dictionary on demand from ModelScope / HuggingFace directly inside **Settings -> Performance** (stored in runtime `models/ocr/`).
 
 ### AI Turbo Concurrency, Live Benchmark & OCR Noise Filtering
 
 - **AI Turbo Concurrency (`ai_turbo_concurrency`, on by default)**: `plan_ai_chunks` routes long sentences (`>= 45` chars) into a 1-item-per-request express lane first while batching short strings into fine chunks (`ai_turbo_chunk_size` default `2`, range `1~6`) across a bounded concurrent sliding window (`ai_max_concurrency` default `16`, range `2~32`; `32` worker threads and `32/48` HTTP pool) sharing one deterministic **Prompt Cache** prefix, paired with `warmup_ai_connection` TLS/Keep-Alive preheating and jittered `429` retry.
 - **Incremental SSE Streaming & Live Test Dialog**: `translate_ai_chunk` emits translated pairs as tokens arrive; the main control bar displays real-time `TTFT`, and clicking **Test JP -> ZH** opens an instant dialog reporting `TTFT`, `tok/s` throughput, and total duration.
-- **OCR Icon/HUD Noise Cleaning & Zero-Residue Switching**: `ocr_winrt.py` (`_trim_leading_icon_words`) strips leading UI icon misreads at token level; `worker.py` (`_clean_ocr_text` and `_is_ocr_noise_garbage`) cleans stray symbols while preserving glossary hits and rejects `0000000` / long HUD UID artifacts; `overlay.py` + `_score_winrt_retention` eliminate stale zombie labels and flicker across menu transitions.
+- **HUD noise filtering**: The worker filters stray symbols and long numeric IDs before translation.
 - **SQLite WAL Cache**: Translations persist in `data/translate_cache.db` (WAL mode) for zero-cost repeat UIs, with live disk-usage reporting and safe `VACUUM` cleanup in **Settings -> Performance**.
 
 <div align="center">
@@ -80,7 +75,7 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 | :--- | :--- | :--- |
 | **`WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE`** | `foxo/capture.py` / `foxo/ui/overlay.py` | Click-through, non-activating external overlay. Never injects DLLs, reads process memory, or hooks rendering APIs; safe alongside kernel anti-cheat systems (ACE, NGS, etc.). |
 | **`WDA_EXCLUDEFROMCAPTURE`** | `foxo/capture.py` / `foxo/dxgi_capture.py` | Native Windows 10 (2004+) / 11 display affinity hides Foxo labels from screen capture while keeping them visible to the player, preventing OCR self-capture flicker loops. |
-| **Physical-Pixel DPR Sync & Worker Threading** | `foxo/worker.py` / `foxo/ui/overlay.py` | Capture, dirty-rect merging, single-thread WinRT COM OCR / RapidOCR, and network IO run off the Qt main thread; coordinates convert cleanly per-monitor DPR at UI boundaries (125% / 150% / 200%). |
+| **Physical-Pixel DPR Sync & Worker Threading** | `foxo/worker.py` / `foxo/ui/overlay.py` | Capture, dirty-rect merging, local PP-OCRv5 recognition, and network IO run off the Qt main thread; coordinates convert cleanly per-monitor DPR at UI boundaries (125% / 150% / 200%). |
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
@@ -92,9 +87,7 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 
 - **OS**: Windows 10 (2004+) / Windows 11
 - **Python**: 3.9+ (when running from source)
-- **OCR & Optional GPU Acceleration**:
-  - Install `onnxruntime-directml>=1.19.0` and click to download the Japanese PP-OCRv4 model in **Settings -> Performance** (saved to git-ignored `models/ocr/`) for GPU-accelerated stylized-font OCR;
-  - Or install the Windows **Japanese** language pack to enable native VRAM-free WinRT OCR; otherwise Foxo falls back automatically to CPU RapidOCR (ONNX).
+- Download the PP-OCRv5 recognition model in **Settings → Performance**. CPU inference works with the standard dependencies. DirectML GPU acceleration is optional.
 
 ### Run from Source
 
@@ -122,11 +115,11 @@ python -m foxo
 
 ### Japanese menu OCR
 
-Select **PP-OCRv5 mobile** under **Settings → Performance → OCR engine**. Download the 16.6 MB model once. Foxo verifies its SHA-256 and stores it in `models/ocr/`. RapidOCR handles detection, and ONNX Runtime runs the recognizer locally with its embedded character set. Online translation services such as MyMemory still receive the recognized text. You can switch back to Windows OCR at any time. [Model card and license](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec) · [RapidOCR model catalog](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml)
+Before starting translation, download **PP-OCRv5 mobile** (16.6 MB) once under **Settings → Performance**. Foxo verifies its SHA-256 and stores it in `models/ocr/`. RapidOCR handles detection, and ONNX Runtime runs the recognizer locally with its embedded character set. Online translation services such as MyMemory still receive the recognized text. [Model card and license](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec) · [RapidOCR model catalog](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml)
 
 **Optional online OCR** is off by default. Enable the Google Vision F8 option under Performance and enter a key for a project with Cloud Vision enabled. The field keeps the key in memory for the current session. Alternatively, set `GOOGLE_VISION_API_KEY` before launch. During translation, F8 or the tray refresh command sends one screenshot of the current capture area to Google. Fullscreen sends the screen; window and region modes send their screen rectangle, including any overlapping content. Automatic updates and F7 use local OCR. Results use the existing glossary and translation provider. Usage above the free tier is billed per image. [OCR API](https://docs.cloud.google.com/vision/docs/ocr) · [Pricing](https://cloud.google.com/vision/pricing)
 
-Run `python -m tests.benchmark_jp_menu` to compare the local engines on five synthetic menu labels. With the environment variable set, add `--cloud` to send that same generated image once and measure Google Vision latency including the network round trip.
+Run `python -m tests.benchmark_jp_menu` to measure local recognition accuracy and latency on five synthetic menu labels. With the environment variable set, add `--cloud` to send that same generated image once and measure Google Vision latency including the network round trip.
 
 ### Recommended In-Game Setup
 
@@ -218,9 +211,9 @@ Foxo/
 │   ├── capture.py               # Window enumeration, mss capture, block hash & Win32 flags
 │   ├── dxgi_capture.py          # Singleton DXGI capture & dirty-rect merge/expand
 │   ├── hotkey.py                # System-wide global hotkeys (F6 / F7 / F8)
-│   ├── ocr_winrt.py             # Single-thread COM WinRT OCR & leading icon trimming
+│   ├── ocr_cloud.py             # Google Vision requests and line coordinates
 │   ├── ocr_advanced.py          # Multi-scale RapidOCR, DirectML safety & temporal filter
-│   ├── ocr_models.py            # DirectML detection & JP PP-OCRv4 mirror downloader
+│   ├── ocr_models.py            # PP-OCRv5 model download, verification and DirectML detection
 │   ├── color_sampler.py         # Perimeter median bg sampling & contrast ink selection
 │   ├── game_pack.py             # 3-tier game pack engine & reference loader
 │   ├── translation.py           # Providers, turbo express-lane chunking & Prompt Cache

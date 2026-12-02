@@ -8,7 +8,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from foxo import ocr_cloud, ocr_winrt, worker
+from foxo import ocr_cloud, worker
 from foxo.config import config
 from foxo.ocr_models import get_v5_rec_path
 
@@ -47,13 +47,11 @@ def main():
     if args.cloud and not key:
         parser.error('--cloud requires GOOGLE_VISION_API_KEY')
     img = sample_menu()
-    for engine, available in [('winrt', ocr_winrt.has_language('ja')), ('rapidocr_v5', get_v5_rec_path())]:
-        if not available:
-            print(f'{engine}: unavailable')
-            continue
-        config['ocr_engine'] = engine
-        measure(engine, lambda: worker._run_ocr_on_image(
+    if get_v5_rec_path():
+        measure('PP-OCRv5 mobile', lambda: worker._run_ocr_on_image(
             img, 'ja', 'window', use_multi_scale=config.get('enable_multi_scale', True))[0], 5)
+    else:
+        print('PP-OCRv5 mobile: model unavailable')
     if args.cloud:
         measure('Google Vision', lambda: ocr_cloud.recognize(img, 'ja', key), 1)
 
