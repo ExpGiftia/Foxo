@@ -29,7 +29,7 @@ from foxo.ocr_models import download_v5_rec_model, get_v5_rec_path, is_directml_
 from foxo.i18n import tr
 from foxo.translation import (
     PROVIDERS, translate_pool, fetch_ai_models,
-    build_ai_system_prompt, get_translate_pool, translate_ai_chunk, translate_mymemory, warmup_ai_connection,
+    warmup_ai_connection,
 )
 from foxo.capture import (
     enum_visible_windows, capture_fullscreen,
@@ -203,6 +203,7 @@ from foxo.worker import TranslationWorker, reset_dedup_state, reset_ocr_engine, 
 from foxo.ui.overlay import TranslationOverlay
 from foxo.ui.region_selector import RegionSelector
 from foxo.ui.game_dict_dialog import GameDictDialog
+from foxo.ui.translation_test_dialog import TranslationTestDialog
 from foxo.ui.widgets import (
     AnimatedToggleSwitch,
     AnimatedModeCard,
@@ -677,13 +678,7 @@ class SettingsPanel(QFrame):
         self._model_fetch_thread = None
         self._model_fetch_token = 0
         self._retiring_threads = set()
-        self._test_future = None
-        self._test_cancel = None
-        self._test_btn = None
-        self._test_result = None
-        self._test_timer = QTimer(self)
-        self._test_timer.setInterval(100)
-        self._test_timer.timeout.connect(self._finish_translation_test)
+        self._test_dialog = None
         self._ocr_model_download_thread = None
         self._ocr_model_status_label = None
         self._ocr_model_btn = None
@@ -1005,7 +1000,6 @@ class SettingsPanel(QFrame):
         self._cascade.animate_targets(targets, start_opacity=start_opacity)
 
     def _switch_tab(self, tab_key):
-        self._cancel_translation_test()
         self._current_tab = tab_key
         animate = self.isVisible()
         for k, btn in self._nav_buttons.items():
@@ -1023,7 +1017,6 @@ class SettingsPanel(QFrame):
         self._ocr_model_status_label = None
         self._ocr_model_btn = None
         self._ocr_model_selector = None
-        self._test_btn = self._test_result = None
         self._clear_layout(self.content_container)
 
         is_pro = self._is_pro_mode()
@@ -1106,17 +1099,11 @@ class SettingsPanel(QFrame):
         t_btn.setFont(ui_font(10.0, QFont.Bold))
         t_btn.setFixedHeight(40)
         t_btn.clicked.connect(self._test_translation)
-        self._test_btn = t_btn
 
         t_row.addWidget(dict_btn)
         t_row.addStretch()
         t_row.addWidget(t_btn)
         c.addLayout(t_row)
-        self._test_result = QLabel()
-        self._test_result.setWordWrap(True)
-        self._test_result.setTextFormat(Qt.PlainText)
-        self._test_result.hide()
-        c.addWidget(self._test_result)
 
         c.addStretch()
 
@@ -1124,7 +1111,6 @@ class SettingsPanel(QFrame):
         self._rebuild_api_form(self.current_provider)
 
     def _on_provider_clicked(self, key):
-        self._cancel_translation_test()
         self.current_provider = key
         self._refresh_provider_ui(key)
         self._rebuild_api_form(key)
@@ -1753,58 +1739,23 @@ class SettingsPanel(QFrame):
         self._dict_dialog.activateWindow()
 
     def _test_translation(self):
-        if self._test_future is not None:
-            return
-        sample = 'ゲームに戻る'
-        self._test_btn.setEnabled(False)
-        self._test_result.setText(sample + ' → …')
-        self._test_result.show()
-        if self.current_provider == 'ai':
-            self._test_cancel = threading.Event()
-            ai = config.get('ai', {})
-            self._test_future = get_translate_pool().submit(
-                translate_ai_chunk, [(0, sample)], build_ai_system_prompt('ja', 'zh-CN', is_batch=True),
-                'ja', 'zh-CN', api_key=ai.get('api_key', ''), base_url=ai.get('base_url', ''),
-                model=ai.get('model', ''), cancel_event=self._test_cancel,
-            )
-        else:
-            self._test_future = get_translate_pool().submit(translate_mymemory, sample, 'ja', 'zh-CN')
-        self._test_timer.start()
-
-    def _finish_translation_test(self):
-        future = self._test_future
-        if future is None or not future.done():
-            return
-        self._test_timer.stop()
-        self._test_future = self._test_cancel = None
-        self._test_btn.setEnabled(True)
+        dialog = TranslationTestDialog(self, provider=self.current_provider)
+        self._test_dialog = dialog
         try:
-            result = future.result()
-            if self.current_provider == 'ai':
-                entries, error = result
-                if error:
-                    self._test_result.setText(tr('错误: {err}', err=error))
-                    return
-                result = entries.get(0)
-            message = f'ゲームに戻る → {result}' if result else tr('接口未返回译文')
-        except Exception as exc:
-            message = tr('错误: {err}', err=str(exc))
-        self._test_result.setText(message)
-
-    def _cancel_translation_test(self):
-        self._test_timer.stop()
-        if self._test_cancel is not None:
-            self._test_cancel.set()
-        if self._test_future is not None:
-            self._test_future.cancel()
-        self._test_future = self._test_cancel = None
-        if self._test_result is not None:
-            self._test_result.hide()
-            self._test_btn.setEnabled(True)
+            dialog.adjustSize()
+            rect = dialog.frameGeometry()
+            rect.moveCenter(self.window().frameGeometry().center())
+            dialog.move(rect.topLeft())
+            dialog.start_test()
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+            self._test_dialog = None
 
     def wait_threads(self, timeout_ms=2000):
         """退出设置面板时停止测试和下载任务。"""
-        self._cancel_translation_test()
+        if self._test_dialog is not None:
+            self._test_dialog.reject()
         threads = list(self._retiring_threads)
         for th in (
             self._model_fetch_thread,

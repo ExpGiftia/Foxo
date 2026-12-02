@@ -57,7 +57,7 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 ### Streaming AI Translation and OCR Noise Filtering
 
 - **AI Turbo Concurrency (`ai_turbo_concurrency`, on by default)**: `plan_ai_chunks` routes long sentences (`>= 45` chars) into a 1-item-per-request express lane first while batching short strings into fine chunks (`ai_turbo_chunk_size` default `2`, range `1~6`) across a bounded concurrent sliding window (`ai_max_concurrency` default `16`, range `2~32`; `32` worker threads and `32/48` HTTP pool) sharing one deterministic **Prompt Cache** prefix, paired with `warmup_ai_connection` TLS/Keep-Alive preheating and jittered `429` retry.
-- **Streaming translation** updates the overlay as translated lines arrive. Use the sample translation button in Settings to check the selected provider.
+- **Streaming translation** updates the overlay as translated lines arrive. Open the speed test under **Settings → Translation Provider**. Each run sends the displayed Japanese sample to the selected provider and shows its translation and elapsed time. Streaming AI also reports time to first token and output speed. MyMemory reports response time.
 - **HUD noise filtering**: The worker filters stray symbols and long numeric IDs before translation.
 - **SQLite WAL Cache**: Translations persist in `data/translate_cache.db` (WAL mode) for zero-cost repeat UIs, with live disk-usage reporting and safe `VACUUM` cleanup in **Settings -> Performance**.
 

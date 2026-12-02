@@ -63,36 +63,51 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
             panel._ocr_model_selector.setCurrentIndex(panel._ocr_model_selector.findData('mobile'))
             self.assertIn('16.6', panel._ocr_model_btn.text())
 
-    def test_inline_provider_check_and_switch(self):
-        panel = None
-        with patch.dict(config, translation_source='mymemory'), patch('foxo.ui.settings_window.save_config'), patch(
-            'foxo.ui.settings_window.get_translate_pool'
-        ) as pool:
-            try:
-                panel = SettingsPanel(logo_icon=QIcon())
-                self.assertEqual(set(panel._nav_buttons), {'provider', 'perf', 'ui'})
-                result = Future()
-                pool.return_value.submit.return_value = result
-                panel._test_translation()
-                self.assertFalse(panel._test_btn.isEnabled())
-                result.set_result('返回游戏')
-                panel._finish_translation_test()
-                self.assertIn('返回游戏', panel._test_result.text())
-                self.assertTrue(panel._test_btn.isEnabled())
+    def test_speed_panel_reports_both_providers_and_cancels_retest(self):
+        from PySide6.QtCore import QTimer
+        from foxo.ui.translation_test_dialog import TranslationTestDialog
 
-                panel._on_provider_clicked('ai')
-                pending = Future()
-                pool.return_value.submit.return_value = pending
-                panel._test_translation()
-                cancel_event = pool.return_value.submit.call_args.kwargs['cancel_event']
-                panel._switch_tab('perf')
-                self.assertTrue(cancel_event.is_set())
-                self.assertTrue(pending.cancelled())
-                panel._switch_tab('provider')
-                self.assertTrue(panel._test_result.isHidden())
-            finally:
-                if panel is not None:
-                    panel.close()
+        with patch.dict(config, translation_source='mymemory'), patch('foxo.ui.settings_window.save_config'), patch(
+            'foxo.ui.translation_test_dialog.get_translate_pool'
+        ) as pool:
+            panel = SettingsPanel(logo_icon=QIcon())
+            self.addCleanup(panel.close)
+            reply = Future()
+            reply.set_result(('中文译文', {'total_ms': 560}))
+            pool.return_value.submit.return_value = reply
+            observed = []
+            def read_dialog():
+                dialog = panel._test_dialog
+                try:
+                    dialog._refresh_result()
+                    observed.append((dialog.ttft_value_label.text(), dialog.speed_value_label.text(),
+                                     dialog.result_label.text()))
+                finally:
+                    dialog.reject()
+            QTimer.singleShot(0, read_dialog)
+            panel._test_translation()
+            self.assertEqual(observed, [('560ms', '--', '中文译文')])
+
+            dialog = TranslationTestDialog(panel, provider='ai')
+            reply = Future()
+            pool.return_value.submit.return_value = reply
+            dialog.start_test()
+            self.assertFalse(dialog.retest_btn.isEnabled())
+            pool.return_value.submit.call_args.args[-2].put(320)
+            dialog._refresh_result()
+            self.assertEqual(dialog.ttft_value_label.text(), '320ms')
+            reply.set_result(('译文', {'total_ms': 820, 'ttft_ms': 320, 'is_stream': True,
+                                      'output_tokens': 21, 'tokens_per_sec': 40, 'tokens_estimated': False}))
+            dialog._refresh_result()
+            self.assertEqual(dialog.speed_value_label.text(), '40.0 tok/s')
+            self.assertEqual(dialog.total_value_label.text(), '820ms')
+            self.assertTrue(dialog.retest_btn.isEnabled())
+            pending = Future()
+            pool.return_value.submit.return_value = pending
+            dialog.retest_btn.click()
+            dialog.reject()
+            self.assertTrue(pending.cancelled())
+            self.assertTrue(pool.return_value.submit.call_args.args[-1].is_set())
 
     def test_mode_toggle_position_and_tab_visibility(self):
         config['settings_mode'] = 'simple'

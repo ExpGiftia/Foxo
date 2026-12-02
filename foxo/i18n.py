@@ -709,6 +709,28 @@ _TRANSLATIONS = {
         'en': 'Adjust fluidity and richness of transitions, smooth scrolling, cards, and buttons'
     },
 
+    # 翻译测速面板
+    '模型 {name}': {'en': 'Model {name}'},
+    '翻译源 {name}': {'en': 'Provider {name}'},
+    '翻译速度与效果测试': {'en': 'Translation Speed & Output Test'},
+    '首字延迟 (TTFT)': {'en': 'First Token (TTFT)'},
+    'Token 速度': {'en': 'Token Speed'},
+    '总耗时': {'en': 'Total Time'},
+    '响应延迟': {'en': 'Response Latency'},
+    '正在请求翻译，等待首字响应...': {'en': 'Requesting translation, waiting for first token...'},
+    '正在请求免费翻译接口...': {'en': 'Requesting free translation service...'},
+    '测试完成': {'en': 'Test completed'},
+    '测试失败：{err}': {'en': 'Test failed: {err}'},
+    '原文 (日语)': {'en': 'Source (Japanese)'},
+    '译文 (简体中文)': {'en': 'Translation (Simplified Chinese)'},
+    '等待返回...': {'en': 'Waiting for response...'},
+    '重新测试': {'en': 'Retest'},
+    '接口统计 ({n} tok)': {'en': 'API usage ({n} tok)'},
+    '估算 ({n} tok)': {'en': 'Estimated ({n} tok)'},
+    '非流式接口': {'en': 'Non-streaming'},
+    '首字响应': {'en': 'First token'},
+    '流式输出': {'en': 'Streaming'},
+
     # ===== 首字延迟与模型状态 =====
     '测试日译中效果': {'en': 'Test JA->ZH Translation'},
     '测试中...': {'en': 'Testing...'},
