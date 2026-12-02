@@ -34,7 +34,6 @@ from foxo.updater import (
     download_update_asset,
     get_github_repo,
     get_github_repo_url,
-    get_local_release_notes,
     launch_update_script,
     prepare_windows_exe_update,
 )
@@ -1227,7 +1226,6 @@ class _UpdateCheckThread(QThread):
             info = UpdateInfo(
                 status='error',
                 current_version=__version__,
-                release_notes=get_local_release_notes(),
                 error=str(e),
             )
         self.checked.emit(info)
@@ -1302,7 +1300,6 @@ class _OcrModelDownloadThread(QThread):
 class SettingsPanel(QFrame):
     ai_latency = Signal(str, int, int)
     update_install_requested = Signal(str)
-    update_available_noticed = Signal(object)
 
     def __init__(self, parent=None, on_back=None, logo_icon=None):
         super().__init__(parent)
@@ -1669,7 +1666,7 @@ class SettingsPanel(QFrame):
                 tr('调优 DXGI 截屏、OCR 引擎、脏矩形检测与段落合并')
                 if is_pro else tr('选择常用截屏与 OCR 引擎，更多底层参数请切换至专业模式')
             ),
-            'about': tr('版本信息、作者主页与自动检查更新'),
+            'about': tr('版本信息、作者主页与手动检查更新'),
             'developer': tr('调试信息与恢复出厂配置'),
         }
         self.tab_subtitle.setText(subtitles.get(tab_key, ''))
@@ -3516,18 +3513,6 @@ class SettingsPanel(QFrame):
         u_desc.setWordWrap(True)
         u_lay.addWidget(u_desc)
 
-        auto_row = QHBoxLayout()
-        auto_row.setSpacing(10)
-        auto_lbl = QLabel(tr('启动时自动检查更新'))
-        auto_lbl.setFont(ui_font(10.0, QFont.Medium))
-        auto_lbl.setStyleSheet('color: #44403C;')
-        auto_row.addWidget(auto_lbl)
-        auto_row.addStretch()
-        auto_toggle = AnimatedToggleSwitch(checked=bool(config.get('auto_check_update', True)))
-        auto_toggle.toggled.connect(self._on_auto_check_toggle)
-        auto_row.addWidget(auto_toggle)
-        u_lay.addLayout(auto_row)
-
         status_lbl = QLabel('')
         status_lbl.setFont(ui_font(9.3, QFont.Medium))
         status_lbl.setStyleSheet('color: #44403C;')
@@ -3551,7 +3536,7 @@ class SettingsPanel(QFrame):
         check_btn = AnimatedPrimaryButton(tr('GitHub 检查更新'), variant='primary', radius=10)
         check_btn.setFont(ui_font(9.8, QFont.Bold))
         check_btn.setFixedHeight(38)
-        check_btn.clicked.connect(lambda: self.start_update_check(manual=True))
+        check_btn.clicked.connect(self.start_update_check)
         u_btn_row.addWidget(check_btn)
 
         auto_update_btn = AnimatedSecondaryButton(tr('立即自动更新'), variant='accent_soft', radius=10)
@@ -3564,49 +3549,6 @@ class SettingsPanel(QFrame):
 
         c.addWidget(upd_card)
 
-        # 卡片 3：更新公告
-        notes_card = self._make_card()
-        n_lay = QVBoxLayout(notes_card)
-        n_lay.setContentsMargins(18, 16, 18, 16)
-        n_lay.setSpacing(8)
-
-        n_head = QHBoxLayout()
-        n_head.setSpacing(8)
-        n_title = QLabel(tr('更新公告'))
-        n_title.setFont(ui_font(11.0, QFont.Bold))
-        n_title.setStyleSheet('color: #0F172A;')
-        n_head.addWidget(n_title)
-        n_head.addStretch()
-
-        notes_ver_lbl = QLabel('')
-        notes_ver_lbl.setFont(ui_font(9.0, QFont.Medium))
-        notes_ver_lbl.setStyleSheet('color: #78716C;')
-        n_head.addWidget(notes_ver_lbl)
-        n_lay.addLayout(n_head)
-
-        notes_box = QFrame()
-        notes_box.setStyleSheet(
-            'QFrame { background: #FAF8F5; border: 1px solid #EAE6E1; border-radius: 10px; }'
-        )
-        nb_lay = QVBoxLayout(notes_box)
-        nb_lay.setContentsMargins(12, 10, 12, 10)
-        notes_lbl = QLabel('')
-        notes_lbl.setFont(ui_font(9.4, QFont.Medium))
-        notes_lbl.setStyleSheet('color: #44403C; background: transparent; border: none;')
-        notes_lbl.setWordWrap(True)
-        notes_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        nb_lay.addWidget(notes_lbl)
-        n_lay.addWidget(notes_box)
-
-        notes_hint_lbl = QLabel(
-            tr('GitHub 页面暂未创建，当前显示本地版本公告；配置仓库后将自动拉取在线更新公告。')
-        )
-        notes_hint_lbl.setFont(ui_font(9.0, QFont.Medium))
-        notes_hint_lbl.setStyleSheet('color: #A8A29E;')
-        notes_hint_lbl.setWordWrap(True)
-        n_lay.addWidget(notes_hint_lbl)
-
-        c.addWidget(notes_card)
         c.addStretch()
 
         self._about_widgets = {
@@ -3614,14 +3556,10 @@ class SettingsPanel(QFrame):
             'repo_val_lbl': repo_v,
             'repo_btn': repo_btn,
             'status_badge': status_badge,
-            'auto_toggle': auto_toggle,
             'status_lbl': status_lbl,
             'progress_bar': progress_bar,
             'check_btn': check_btn,
             'auto_update_btn': auto_update_btn,
-            'notes_ver_lbl': notes_ver_lbl,
-            'notes_lbl': notes_lbl,
-            'notes_hint_lbl': notes_hint_lbl,
         }
         self._refresh_about_ui()
 
@@ -3638,7 +3576,7 @@ class SettingsPanel(QFrame):
         w = self._about_widgets
         required_keys = (
             'repo_val_lbl', 'status_badge', 'status_lbl', 'progress_bar',
-            'check_btn', 'auto_update_btn', 'notes_ver_lbl', 'notes_lbl', 'notes_hint_lbl',
+            'check_btn', 'auto_update_btn',
         )
         if not all(k in w and w[k] is not None for k in required_keys):
             return
@@ -3729,21 +3667,6 @@ class SettingsPanel(QFrame):
                     tr('默认优先使用 GitHub 官方源检测更新，网络异常时自动切换镜像源。')
                 )
 
-        if info is not None and info.latest_version:
-            date_part = (info.published_at or '')[:10]
-            ver_txt = f'v{info.latest_version}' + (f' · {date_part}' if date_part else '')
-            w['notes_ver_lbl'].setText(ver_txt)
-            w['notes_lbl'].setText(info.release_notes or get_local_release_notes())
-        else:
-            w['notes_ver_lbl'].setText(tr('当前版本 v{ver}', ver=__version__))
-            w['notes_lbl'].setText(get_local_release_notes())
-
-        w['notes_hint_lbl'].setVisible(not bool(repo_slug))
-
-    def _on_auto_check_toggle(self, checked: bool):
-        config['auto_check_update'] = bool(checked)
-        save_config(config)
-
     def _open_author_space(self):
         QDesktopServices.openUrl(QUrl(AUTHOR_BILIBILI_URL))
 
@@ -3761,25 +3684,23 @@ class SettingsPanel(QFrame):
             return
         QDesktopServices.openUrl(QUrl(repo_url))
 
-    def start_update_check(self, manual: bool = True):
+    def start_update_check(self):
         if self._update_checking:
             return
         if not get_github_repo():
             self._update_info = UpdateInfo(
                 status='unconfigured',
                 current_version=__version__,
-                release_notes=get_local_release_notes(),
             )
             self._refresh_about_ui()
-            if manual:
-                _show_message_box(
-                    self,
-                    QMessageBox.Information,
-                    tr('GitHub 页面暂未创建'),
-                    tr('GitHub 仓库页面暂未创建，待发布后将在此关联项目主页并支持检查更新与自动更新。'),
-                    QMessageBox.Ok,
-                    QMessageBox.Ok,
-                )
+            _show_message_box(
+                self,
+                QMessageBox.Information,
+                tr('GitHub 页面暂未创建'),
+                tr('GitHub 仓库页面暂未创建，待发布后将在此关联项目主页并支持检查更新与自动更新。'),
+                QMessageBox.Ok,
+                QMessageBox.Ok,
+            )
             return
 
         self._update_checking = True
@@ -3788,19 +3709,17 @@ class SettingsPanel(QFrame):
         thread = _UpdateCheckThread(parent=self)
         self._update_check_thread = thread
         self._retiring_threads.add(thread)
-        thread.checked.connect(lambda info, m=manual: self._on_update_checked(info, m))
+        thread.checked.connect(self._on_update_checked)
         thread.finished.connect(lambda th=thread: (
             self._retiring_threads.discard(th),
             th.deleteLater(),
         ))
         thread.start()
 
-    def _on_update_checked(self, info: UpdateInfo, manual: bool = True):
+    def _on_update_checked(self, info: UpdateInfo):
         self._update_checking = False
         self._update_info = info
         self._refresh_about_ui()
-        if not manual and info is not None and info.status == 'update_available':
-            self.update_available_noticed.emit(info)
 
     def _on_auto_update_btn_clicked(self):
         if self._update_downloading:
@@ -4192,7 +4111,6 @@ class SettingsWindow(QWidget):
         super().__init__()
         self.overlay = TranslationOverlay()
         self.running = False
-        self._closing = False
         self.worker = None
         self._retiring_workers = set()
         self._last_error_toast = ('', 0.0)
@@ -4209,10 +4127,6 @@ class SettingsWindow(QWidget):
         self.init_tray()
         self._init_global_hotkeys()
         QTimer.singleShot(100, self._preload_ocr)
-        self._auto_update_timer = QTimer(self)
-        self._auto_update_timer.setSingleShot(True)
-        self._auto_update_timer.timeout.connect(self._maybe_auto_check_update)
-        self._auto_update_timer.start(3000)
 
     def _init_global_hotkeys(self):
         from PySide6.QtWidgets import QApplication
@@ -4566,7 +4480,6 @@ class SettingsWindow(QWidget):
         self.settings_panel = SettingsPanel(container, on_back=self._hide_settings, logo_icon=self.logo_icon_tight)
         self.settings_panel.ai_latency.connect(self.on_ai_latency)
         self.settings_panel.update_install_requested.connect(self._on_apply_update_and_quit)
-        self.settings_panel.update_available_noticed.connect(self._on_background_update_noticed)
         self.settings_panel.setGeometry(self._panel_rect_for_size(self.width(), self.height()))
         self.settings_panel.hide()
         self._refresh_model_latency_bar()
@@ -5387,27 +5300,6 @@ class SettingsWindow(QWidget):
         self.raise_()
         animate_window_open(self, rise_px=10)
 
-    def _maybe_auto_check_update(self):
-        if getattr(self, '_closing', False):
-            return
-        if not config.get('auto_check_update', True):
-            return
-        if not get_github_repo():
-            return
-        if hasattr(self, 'settings_panel') and self.settings_panel is not None:
-            self.settings_panel.start_update_check(manual=False)
-
-    def _on_background_update_noticed(self, info):
-        if getattr(self, '_closing', False) or info is None or not getattr(info, 'has_update', False):
-            return
-        if not self.isVisible() and hasattr(self, 'tray') and self.tray is not None:
-            self.tray.showMessage(
-                tr('发现 Foxo 新版本 v{ver}', ver=info.latest_version),
-                tr('点击托盘图标打开主窗口，在设置「关于」页可查看更新公告并一键自动更新。'),
-                QSystemTrayIcon.Information,
-                5000,
-            )
-
     def _on_apply_update_and_quit(self, bat_path):
         from PySide6.QtWidgets import QApplication
         try:
@@ -5429,9 +5321,6 @@ class SettingsWindow(QWidget):
 
     def closeEvent(self, event):
         from PySide6.QtWidgets import QApplication
-        self._closing = True
-        if hasattr(self, '_auto_update_timer') and self._auto_update_timer is not None:
-            self._auto_update_timer.stop()
         if hasattr(self, '_hotkey_mgr') and self._hotkey_mgr is not None:
             self._hotkey_mgr.unregister_all(QApplication.instance())
         self.stop_translation()

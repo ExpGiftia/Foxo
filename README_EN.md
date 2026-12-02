@@ -111,7 +111,7 @@ python -m foxo
 
 - Building with `pyinstaller foxo.spec --clean --noconfirm` produces a standalone `dist/Foxo.exe`.
 - On first run, built-in `data/*.json` dictionaries and game packs are seeded beside `Foxo.exe` without overwriting user modifications; `config.json` and `translate_cache.db` remain portable in the executable directory.
-- The **About** page supports checking and installing updates from GitHub official releases with automatic mirror fallback.
+- To check for and install updates manually, open **Settings → About** and select **Check GitHub Updates**.
 
 ### Japanese menu OCR
 

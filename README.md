@@ -111,7 +111,7 @@ python -m foxo
 
 - 通过 `pyinstaller foxo.spec --clean --noconfirm` 构建的 `dist/Foxo.exe` 为单文件绿色程序。
 - 首次启动会自动将内置的 `data/*.json` 与词库包初始化到 `Foxo.exe` 同级 `data/` 目录（绝不覆盖用户已有修改），`config.json` 与 `translate_cache.db` 均保存在程序同级目录。
-- 设置页 **关于** 分页支持 GitHub 官方源与国内镜像源自动回退检查更新与一键替换升级。
+- 要检查或安装更新，请在 **设置 → 关于** 手动选择「GitHub 检查更新」。
 
 ### 日文菜单 OCR
 

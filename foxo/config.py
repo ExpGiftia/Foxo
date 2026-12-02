@@ -70,14 +70,6 @@ GITHUB_MIRRORS = (
     'https://ghproxy.net/',
 )
 
-CURRENT_RELEASE_NOTES = (
-    'Foxo v0.1.0\n'
-    '- Windows 零注入外部透明覆盖层（WS_EX_TRANSPARENT | WS_EX_NOACTIVATE + WDA_EXCLUDEFROMCAPTURE 防自捕获）。\n'
-    '- 支持 DXGI 增量脏矩形截图，使用 PP-OCRv5 mobile 本地识别，可按需启用 Google Vision 复核。\n'
-    '- 支持 AI 高并发极速模式（快车道分片 + SSE 流式上屏 + Prompt Cache）、三级游戏词库包与原位底色采样融合。\n'
-    '- 全局热键：F6 开关翻译、F7 显隐覆盖层、F8 强制刷新当前画面。'
-)
-
 # ============================================================
 # AI 翻译源快捷预设（OpenAI 兼容接口）
 # ============================================================
@@ -194,8 +186,6 @@ DEFAULT_CONFIG = {
     # 选区模式 - 一句话模式
     'sentence_mode': False,
 
-    # 关于与自动更新
-    'auto_check_update': True,
 }
 
 # ============================================================
@@ -214,7 +204,7 @@ def load_config():
                         merged[k].update(v)
                     else:
                         merged[k] = v
-                for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale'):
+                for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update'):
                     merged.pop(obsolete, None)
                 merged['ocr_engine'] = 'rapidocr_v5'
                 merged['first_run_completed'] = True

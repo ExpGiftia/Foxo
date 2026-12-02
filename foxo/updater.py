@@ -1,7 +1,6 @@
 """GitHub 检查更新、镜像源自动回退与 Windows 自动更新模块（零 UI 依赖）"""
 
 from dataclasses import dataclass
-import html
 import locale
 import os
 import re
@@ -17,7 +16,6 @@ import requests
 from foxo import __version__
 from foxo.config import (
     APP_DIR,
-    CURRENT_RELEASE_NOTES,
     GITHUB_API_BASE,
     GITHUB_MIRRORS,
     GITHUB_REPO,
@@ -26,7 +24,6 @@ from foxo.config import (
 )
 
 _REPO_SEGMENT_RE = re.compile(r'^[A-Za-z0-9_.-]+$')
-_HTML_TAG_RE = re.compile(r'<[^>]+>')
 _VERSION_SPLIT_RE = re.compile(r'[^0-9A-Za-z]+')
 
 
@@ -38,9 +35,6 @@ class UpdateInfo:
     current_version: str
     latest_version: str = ''
     has_update: bool = False
-    release_title: str = ''
-    release_notes: str = ''
-    published_at: str = ''
     release_url: str = ''
     asset_name: str = ''
     asset_url: str = ''
@@ -95,11 +89,6 @@ def get_github_repo_url(repo=None) -> str:
     if not slug:
         return ''
     return f'{GITHUB_WEB_BASE.rstrip("/")}/{slug}'
-
-
-def get_local_release_notes() -> str:
-    """返回内置的当前版本更新公告文本。"""
-    return CURRENT_RELEASE_NOTES
 
 
 def _parse_prerelease_key(prerelease: str) -> tuple:
@@ -215,18 +204,6 @@ def _mirror_source_label(mirror_prefix: str) -> str:
     return f'镜像源 ({host})'
 
 
-def _strip_html(text: str) -> str:
-    if not text:
-        return ''
-    text = re.sub(r'<\s*br\s*/?\s*>', '\n', text, flags=re.IGNORECASE)
-    text = re.sub(r'</\s*(p|li|div|h\d)\s*>', '\n', text, flags=re.IGNORECASE)
-    text = _HTML_TAG_RE.sub('', text)
-    text = html.unescape(text)
-    lines = [line.rstrip() for line in text.splitlines()]
-    cleaned = '\n'.join(lines).strip()
-    return re.sub(r'\n{3,}', '\n\n', cleaned)
-
-
 def _build_info_from_release_json(
     data: dict,
     cur_ver: str,
@@ -243,9 +220,6 @@ def _build_info_from_release_json(
 
     latest_ver = tag.lstrip('vV').strip() or tag
     has_update = is_newer_version(latest_ver, cur_ver)
-    title = str(data.get('name') or tag).strip()
-    notes = str(data.get('body') or '').strip() or get_local_release_notes()
-    published = str(data.get('published_at') or data.get('created_at') or '').strip()
     rel_url = str(data.get('html_url') or f'{GITHUB_WEB_BASE.rstrip("/")}/{slug}/releases/tag/{tag}').strip()
     asset = select_release_asset(data.get('assets') or [])
     asset_name = str(asset.get('name') or '').strip() if asset else ''
@@ -257,9 +231,6 @@ def _build_info_from_release_json(
         current_version=cur_ver,
         latest_version=latest_ver,
         has_update=has_update,
-        release_title=title,
-        release_notes=notes,
-        published_at=published,
         release_url=rel_url,
         asset_name=asset_name,
         asset_url=asset_url,
@@ -312,15 +283,6 @@ def _parse_releases_atom(
     if not tag:
         raise ValueError('releases.atom 条目缺少版本号标签')
 
-    title_el = _find_atom_child(entry, 'title')
-    updated_el = _find_atom_child(entry, 'updated')
-    content_el = _find_atom_child(entry, 'content')
-
-    title = ((title_el.text or '').strip() if title_el is not None else '') or tag
-    updated = ((updated_el.text or '').strip() if updated_el is not None else '')
-    raw_content = ((content_el.text or '') if content_el is not None else '')
-    notes = _strip_html(raw_content) or get_local_release_notes()
-
     latest_ver = tag.lstrip('vV').strip() or tag
     has_update = is_newer_version(latest_ver, cur_ver)
     rel_url = link_href or f'{GITHUB_WEB_BASE.rstrip("/")}/{slug}/releases/tag/{tag}'
@@ -331,9 +293,6 @@ def _parse_releases_atom(
         current_version=cur_ver,
         latest_version=latest_ver,
         has_update=has_update,
-        release_title=title,
-        release_notes=notes,
-        published_at=updated,
         release_url=rel_url,
         asset_name='Foxo.exe',
         asset_url=asset_url,
@@ -358,7 +317,6 @@ def check_for_updates(
         return UpdateInfo(
             status='unconfigured',
             current_version=cur_ver,
-            release_notes=get_local_release_notes(),
         )
 
     http = session or requests
@@ -382,7 +340,6 @@ def check_for_updates(
             return UpdateInfo(
                 status='error',
                 current_version=cur_ver,
-                release_notes=get_local_release_notes(),
                 source_type='github',
                 source_label='GitHub 官方源',
                 error='仓库暂无已发布版本',
@@ -446,7 +403,6 @@ def check_for_updates(
     return UpdateInfo(
         status='error',
         current_version=cur_ver,
-        release_notes=get_local_release_notes(),
         error='；'.join(errors) if errors else '无法连接到更新源',
     )
 

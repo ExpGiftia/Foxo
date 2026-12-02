@@ -768,7 +768,7 @@ _TRANSLATIONS = {
 
     # ===== 关于与自动更新 =====
     '关于': {'en': 'About'},
-    '版本信息、作者主页与自动检查更新': {'en': 'Version info, author page, and automatic updates'},
+    '版本信息、作者主页与手动检查更新': {'en': 'Version info, author page, and manual update checks'},
     '当前版本': {'en': 'Current Version'},
     '作者': {'en': 'Author'},
     '哔哩哔哩个人空间': {'en': 'Bilibili Space'},
@@ -784,7 +784,6 @@ _TRANSLATIONS = {
     '默认优先使用 GitHub 官方源检测更新，网络异常时自动切换镜像源。': {
         'en': 'Checks GitHub official source first and automatically falls back to mirrors if unreachable.'
     },
-    '启动时自动检查更新': {'en': 'Auto-check on startup'},
     'GitHub 检查更新': {'en': 'Check GitHub Updates'},
     '检查中...': {'en': 'Checking...'},
     '立即自动更新': {'en': 'Auto Update Now'},
@@ -831,16 +830,6 @@ _TRANSLATIONS = {
     '自动更新失败': {'en': 'Auto Update Failed'},
     '下载或应用更新时出错：{err}': {'en': 'Failed to download or apply update: {err}'},
     '已取消更新下载。': {'en': 'Update download cancelled.'},
-    '更新公告': {'en': 'Release Notes'},
-    '当前版本 v{ver}': {'en': 'Current v{ver}'},
-    'GitHub 页面暂未创建，当前显示本地版本公告；配置仓库后将自动拉取在线更新公告。': {
-        'en': 'GitHub page is not created yet; showing local release notes. Online release notes will load automatically once configured.'
-    },
-    '发现 Foxo 新版本 v{ver}': {'en': 'Foxo v{ver} Available'},
-    '点击托盘图标打开主窗口，在设置「关于」页可查看更新公告并一键自动更新。': {
-        'en': 'Open Settings -> About to read release notes and update automatically.'
-    },
-
     # ===== 显卡加速 OCR 与 AI 高并发极速模式 =====
     '自动推荐': {'en': 'Auto (Recommended)'},
     'F8 在线复核：上传截图至 Google Vision': {'en': 'F8 online OCR: send screenshot to Google Vision'},

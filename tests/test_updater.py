@@ -22,7 +22,6 @@ from foxo.updater import (
     check_for_updates,
     download_update_asset,
     get_github_repo_url,
-    get_local_release_notes,
     is_newer_version,
     normalize_repo,
     parse_version,
@@ -120,7 +119,6 @@ class TestUpdaterLogic(unittest.TestCase):
         self.assertEqual(info.status, 'unconfigured')
         self.assertEqual(info.current_version, '1.0.0')
         self.assertFalse(info.has_update)
-        self.assertEqual(info.release_notes, get_local_release_notes())
         self.assertEqual(session.calls, [])
 
     def test_check_for_updates_github_official_success(self):
@@ -128,7 +126,7 @@ class TestUpdaterLogic(unittest.TestCase):
         payload = {
             'tag_name': 'v1.2.0',
             'name': 'Foxo v1.2.0',
-            'body': '新增自动更新功能与公告展示',
+            'body': 'sample release body',
             'published_at': '2026-11-26T10:00:00Z',
             'html_url': 'https://github.com/testuser/Foxo/releases/tag/v1.2.0',
             'assets': [
@@ -151,7 +149,6 @@ class TestUpdaterLogic(unittest.TestCase):
         self.assertEqual(info.latest_version, '1.2.0')
         self.assertEqual(info.source_type, 'github')
         self.assertEqual(info.source_label, 'GitHub 官方源')
-        self.assertEqual(info.release_notes, '新增自动更新功能与公告展示')
         self.assertEqual(info.asset_name, 'Foxo.exe')
         self.assertEqual(len(session.calls), 1)
 
@@ -210,7 +207,6 @@ class TestUpdaterLogic(unittest.TestCase):
         self.assertEqual(info2.status, 'update_available')
         self.assertTrue(info2.has_update)
         self.assertEqual(info2.latest_version, '1.3.0')
-        self.assertEqual(info2.release_notes, '优化识别速度')
         self.assertEqual(info2.source_type, 'mirror')
         self.assertEqual(
             info2.asset_url,
@@ -234,7 +230,6 @@ class TestUpdaterLogic(unittest.TestCase):
         )
         self.assertEqual(info.status, 'error')
         self.assertTrue(bool(info.error))
-        self.assertEqual(info.release_notes, get_local_release_notes())
 
     def test_download_update_asset_fallback_validation_and_cancel(self):
         raw_url = 'https://github.com/testuser/Foxo/releases/download/v1.1.0/Foxo.exe'
@@ -335,16 +330,14 @@ class TestAboutTabAndI18n(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
         self._orig_mode = config.get('settings_mode', 'simple')
-        self._orig_auto = config.get('auto_check_update', True)
 
     def tearDown(self):
         config['settings_mode'] = self._orig_mode
-        config['auto_check_update'] = self._orig_auto
 
     def test_about_tab_ui_author_link_and_update_states(self):
         from foxo.ui.settings_window import SettingsPanel, SettingsWindow
 
-        self.assertIn('auto_check_update', DEFAULT_CONFIG)
+        self.assertNotIn('auto_check_update', DEFAULT_CONFIG)
         panel = None
         try:
             with patch('foxo.ui.settings_window.save_config'):
@@ -360,8 +353,7 @@ class TestAboutTabAndI18n(unittest.TestCase):
                 self.assertTrue(any(AUTHOR_NAME in t for t in label_texts))
                 self.assertTrue(any(f'v{__version__}' in t for t in label_texts))
                 self.assertFalse(w['auto_update_btn'].isEnabled())
-                self.assertIn(__version__, w['notes_ver_lbl'].text())
-                self.assertEqual(w['notes_lbl'].text(), get_local_release_notes())
+                self.assertNotIn(tr('更新公告'), label_texts)
 
                 # 作者 B 站主页跳转
                 with patch('foxo.ui.settings_window.QDesktopServices.openUrl') as mock_open:
@@ -377,15 +369,12 @@ class TestAboutTabAndI18n(unittest.TestCase):
                 self.assertEqual(mock_box.call_count, 1)
                 self.assertEqual(panel._update_info.status, 'unconfigured')
 
-                # 模拟检测到新版本：更新公告、启用自动更新按钮
+                # 模拟手动检测到新版本，启用更新按钮
                 fake_info = UpdateInfo(
                     status='update_available',
                     current_version=__version__,
                     latest_version='1.5.0',
                     has_update=True,
-                    release_title='Foxo v1.5.0',
-                    release_notes='新增热更新公告测试内容',
-                    published_at='2026-11-28T12:00:00Z',
                     release_url='https://github.com/demo/Foxo/releases/tag/v1.5.0',
                     asset_name='Foxo.exe',
                     asset_url='https://github.com/demo/Foxo/releases/download/v1.5.0/Foxo.exe',
@@ -393,11 +382,10 @@ class TestAboutTabAndI18n(unittest.TestCase):
                     source_label='镜像源 (gh-proxy.com)',
                     mirror_prefix='https://gh-proxy.com/',
                 )
-                panel._on_update_checked(fake_info, manual=True)
+                panel._on_update_checked(fake_info)
                 self.app.processEvents()
                 self.assertTrue(w['auto_update_btn'].isEnabled())
-                self.assertEqual(w['notes_lbl'].text(), '新增热更新公告测试内容')
-                self.assertIn('1.5.0', w['notes_ver_lbl'].text())
+                self.assertIn('1.5.0', w['status_lbl'].text())
                 self.assertIn('镜像源', w['status_lbl'].text())
         finally:
             if panel is not None:
@@ -431,7 +419,7 @@ class TestAboutTabAndI18n(unittest.TestCase):
             if win is not None:
                 win.close()
 
-    def test_auto_check_update_and_apply_flow(self):
+    def test_download_and_apply_flow(self):
         from foxo.ui.settings_window import SettingsPanel, SettingsWindow
 
         panel = None
@@ -476,18 +464,6 @@ class TestAboutTabAndI18n(unittest.TestCase):
                  patch('foxo.ui.settings_window.save_config'):
                 win = SettingsWindow()
                 win.setAttribute(Qt.WA_DontShowOnScreen, True)
-                # 未配置仓库时自动检查更新直接跳过，不触发网络或线程
-                with patch('foxo.ui.settings_window.get_github_repo', return_value=''), \
-                     patch.object(win.settings_panel, 'start_update_check') as mock_chk:
-                    win._maybe_auto_check_update()
-                mock_chk.assert_not_called()
-
-                # 配置仓库后自动检查更新触发静默检查
-                with patch('foxo.ui.settings_window.get_github_repo', return_value='demo/Foxo'), \
-                     patch.object(win.settings_panel, 'start_update_check') as mock_chk:
-                    win._maybe_auto_check_update()
-                mock_chk.assert_called_once_with(manual=False)
-
                 # 应用更新启动脚本并退出
                 with patch('foxo.ui.settings_window.launch_update_script') as mock_launch, \
                      patch.object(win, 'close') as mock_close, \
@@ -504,7 +480,7 @@ class TestAboutTabAndI18n(unittest.TestCase):
         orig_lang = get_language()
         keys = [
             '关于',
-            '版本信息、作者主页与自动检查更新',
+            '版本信息、作者主页与手动检查更新',
             '当前版本',
             '作者',
             '哔哩哔哩个人空间',
@@ -515,11 +491,9 @@ class TestAboutTabAndI18n(unittest.TestCase):
             'GitHub 页面暂未创建',
             '检查更新与自动更新',
             '默认优先使用 GitHub 官方源检测更新，网络异常时自动切换镜像源。',
-            '启动时自动检查更新',
             'GitHub 检查更新',
             '立即自动更新',
             '取消下载',
-            '更新公告',
             '发现新版本',
             '已是最新',
             '检测失败',
