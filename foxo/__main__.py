@@ -1,9 +1,7 @@
 """Foxo 入口：python -m foxo（专注日语 → 简体中文游戏原地翻译，启动直达主界面）"""
 
 import sys
-import subprocess
-
-RESTART_EXIT_CODE = 1001
+from pathlib import Path
 
 
 def _set_windows_app_id(app_id='Foxo.OverlayTranslator'):
@@ -20,26 +18,57 @@ def _set_windows_app_id(app_id='Foxo.OverlayTranslator'):
 
 def main():
     _set_windows_app_id()
-    from PySide6.QtWidgets import QApplication
-    from foxo.logo import load_logo_icon
-    from foxo.ui.settings_window import SettingsWindow
-    from foxo.ui.widgets import apply_light_theme
-
+    from PySide6.QtWidgets import QApplication, QMessageBox
     app = QApplication(sys.argv)
+    if len(sys.argv) == 4 and sys.argv[1] == '--apply-client-update':
+        from foxo.updates import run_helper
+        try:
+            run_helper(sys.argv[2], sys.argv[3])
+        except Exception:
+            QMessageBox.warning(None, 'Foxo', '客户端替换未完成。请检查 Foxo.exe 和 .foxo-client-update 中的备份。')
+        return
+    from foxo.glossary_update import recover
+    root = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
+    if not getattr(sys, 'frozen', False):
+        root = root.parent
+    try:
+        recover(root / 'data')
+    except Exception:
+        QMessageBox.warning(None, 'Foxo', '未能恢复上次词库更新，请关闭其他 Foxo 进程并检查 data 目录的写入权限。')
+        return
+    from foxo.logo import load_logo_icon
+    from foxo.ui.widgets import apply_light_theme
+    from foxo.config import DATA_DIR, config, game_dict, load_game_dict
+    from foxo.glossary_resources import missing_files
+
     app.setStyle('Fusion')
     apply_light_theme(app)
     app.setWindowIcon(load_logo_icon(256))
 
+    data = Path(DATA_DIR)
+    if missing_files(data):
+        from foxo.ui.glossary_setup import GlossarySetup
+        mirror = config.get('glossary_mirror')
+        setup = GlossarySetup(data, config.get('glossary_resource_url', ''),
+                              mirror if isinstance(mirror, dict) else {})
+        if not setup.exec():
+            return
+        game_dict.update(load_game_dict())
+    from foxo.ui.settings_window import SettingsWindow
     window = SettingsWindow()
     window.show()
-    exit_code = app.exec()
-    if exit_code == RESTART_EXIT_CODE:
-        if getattr(sys, 'frozen', False):
-            subprocess.Popen([sys.executable] + sys.argv[1:])
-        else:
-            subprocess.Popen([sys.executable, '-m', 'foxo'] + sys.argv[1:])
-        sys.exit(0)
-    sys.exit(exit_code)
+    window.check_updates_on_start()
+    if getattr(sys, 'frozen', False):
+        from PySide6.QtCore import QTimer
+        def cleanup_helper():
+            try:
+                helper = root / '.foxo-client-update' / 'FoxoUpdater.exe'
+                if helper.resolve() == helper:
+                    helper.unlink(missing_ok=True)
+            except OSError:
+                pass
+        QTimer.singleShot(5000, cleanup_helper)
+    sys.exit(app.exec())
 
 
 if __name__ == '__main__':

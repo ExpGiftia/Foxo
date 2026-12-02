@@ -241,7 +241,7 @@ class TestSmoothScrollAndIndicators(unittest.TestCase):
                 panel._motion_seg_control.changed.emit('balanced')
                 self.assertEqual(config['animation_level'], 'balanced')
 
-                for tab in ('perf', 'ui', 'about', 'provider'):
+                for tab in ('perf', 'ui', 'provider'):
                     panel._switch_tab(tab)
                     self.app.processEvents()
             finally:
@@ -345,28 +345,7 @@ class TestWidgetsAndCascadeSafety(unittest.TestCase):
             self.app.processEvents()
             tray_menu.close()
 
-            from foxo.ui.welcome_wizard import WelcomeWizard
             from foxo.ui.region_selector import RegionSelector
-            wiz = WelcomeWizard()
-            wiz.setAttribute(Qt.WA_DontShowOnScreen, True)
-            wiz.show()
-            self.app.processEvents()
-            try:
-                self.assertTrue(bool(wiz.windowFlags() & Qt.FramelessWindowHint))
-                self.assertIsInstance(wiz._container, FoxoRoundedWindowFrame)
-                wiz._go_next()
-                self.app.processEvents()
-                self.assertEqual(wiz._current_step, 1)
-                self.assertTrue(wiz._step_indicators[1]._filled)
-                # 翻译源页所有卡片不得被纵向压缩
-                for pcard in wiz._prov_cards.values():
-                    self.assertEqual(pcard.height(), 80)
-                wiz._go_back()
-                self.app.processEvents()
-                self.assertEqual(wiz._current_step, 0)
-            finally:
-                wiz.close()
-
             sel = RegionSelector()
             sel.setAttribute(Qt.WA_DontShowOnScreen, True)
             sel.show()

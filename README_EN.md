@@ -11,11 +11,13 @@
 <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-DC7B45?style=flat-square&labelColor=292524" alt="Windows 10 / 11">
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
-<img src="https://img.shields.io/badge/OCR-DirectML%20GPU%20%C2%B7%20PP--OCRv4%20%2F%20WinRT-57534E?style=flat-square&labelColor=292524" alt="DirectML GPU PP-OCRv4 and WinRT OCR">
-<img src="https://img.shields.io/badge/Version-v0.1.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.1.0">
+<img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
+<img src="https://img.shields.io/badge/Version-v0.2.1-B55E31?style=flat-square&labelColor=292524" alt="Version v0.2.1">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
 
 </div>
+
+**Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. For offline glossary setup, place the glossary ZIP beside the executable before starting. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 > **Anti-cheat safe, zero-injection real-time in-place OCR overlay translator for PC games (Windows).**
 >
@@ -49,21 +51,16 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 | Component | Default Setting | Behavior |
 | :--- | :--- | :--- |
 | **OCR Resolution** | Fullscreen `1280 px` / Subtitle `896 px` | Crisp small outlined text; `unclip_ratio=1.5/1.4` + box tightening match native glyph height |
-| **GPU & JP OCR** | `DirectML GPU` + `japan_PP-OCRv4` | Auto-prioritizes GPU Japanese recognition + dirty-rect incremental crop; falls back cleanly to WinRT |
+| **Menu OCR** | PP-OCRv6 medium Japanese UI | Automatic refresh runs locally. Online OCR is optional and manual. |
 | **Polling Cadence** | Fullscreen `150 ms` / Subtitle `100 ms` / Stable `500 ms` | Instant 1-frame trigger on menu switches with quiet 3D background anchoring |
 | **AI Turbo Concurrency** | `16` max concurrent · `2` short items/chunk | Longest-first 1-item fast lane for long lines while sharing one Prompt Cache prefix |
 | **Game Pack** | `azur_promilia` active (`86%` fuzzy threshold) | 354 terms + 247 skill/anima/gear direct replacements resolved at 0ms |
 
-### DirectML GPU Acceleration & JP PP-OCRv4 Routing
-
-- **Smart Routing (`ocr_engine='auto'`)**: When both `DirectML` GPU (`onnxruntime-directml`, supporting NVIDIA, AMD, and Intel GPUs) and the lightweight Japanese PP-OCRv4 recognition model (`models/ocr/japan_PP-OCRv4_rec_mobile.onnx`) are ready, Foxo automatically prioritizes GPU-accelerated RapidOCR (`enable_mem_pattern=False` + thread-safe inference) for low latency and strong accuracy on stylized/outlined fonts, falling back automatically to zero-VRAM Windows WinRT OCR or CPU RapidOCR when unavailable.
-- **One-Click Mirror Download**: Weights are not bundled into the repo; download the Japanese PP-OCRv4 model and dictionary on demand from ModelScope / HuggingFace directly inside **Settings -> Performance** (stored in runtime `models/ocr/`).
-
-### AI Turbo Concurrency, Live Benchmark & OCR Noise Filtering
+### Streaming AI Translation and OCR Noise Filtering
 
 - **AI Turbo Concurrency (`ai_turbo_concurrency`, on by default)**: `plan_ai_chunks` routes long sentences (`>= 45` chars) into a 1-item-per-request express lane first while batching short strings into fine chunks (`ai_turbo_chunk_size` default `2`, range `1~6`) across a bounded concurrent sliding window (`ai_max_concurrency` default `16`, range `2~32`; `32` worker threads and `32/48` HTTP pool) sharing one deterministic **Prompt Cache** prefix, paired with `warmup_ai_connection` TLS/Keep-Alive preheating and jittered `429` retry.
-- **Incremental SSE Streaming & Live Test Dialog**: `translate_ai_chunk` emits translated pairs as tokens arrive; the main control bar displays real-time `TTFT`, and clicking **Test JP -> ZH** opens an instant dialog reporting `TTFT`, `tok/s` throughput, and total duration.
-- **OCR Icon/HUD Noise Cleaning & Zero-Residue Switching**: `ocr_winrt.py` (`_trim_leading_icon_words`) strips leading UI icon misreads at token level; `worker.py` (`_clean_ocr_text` and `_is_ocr_noise_garbage`) cleans stray symbols while preserving glossary hits and rejects `0000000` / long HUD UID artifacts; `overlay.py` + `_score_winrt_retention` eliminate stale zombie labels and flicker across menu transitions.
+- **Streaming translation** updates the overlay as translated lines arrive. Open the speed test under **Settings → Translation Provider**. Each run sends the displayed Japanese sample to the selected provider and shows its translation and elapsed time. Streaming AI also reports time to first token and output speed. MyMemory reports response time.
+- **HUD noise filtering**: The worker filters stray symbols and long numeric IDs before translation.
 - **SQLite WAL Cache**: Translations persist in `data/translate_cache.db` (WAL mode) for zero-cost repeat UIs, with live disk-usage reporting and safe `VACUUM` cleanup in **Settings -> Performance**.
 
 <div align="center">
@@ -80,7 +77,7 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 | :--- | :--- | :--- |
 | **`WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE`** | `foxo/capture.py` / `foxo/ui/overlay.py` | Click-through, non-activating external overlay. Never injects DLLs, reads process memory, or hooks rendering APIs; safe alongside kernel anti-cheat systems (ACE, NGS, etc.). |
 | **`WDA_EXCLUDEFROMCAPTURE`** | `foxo/capture.py` / `foxo/dxgi_capture.py` | Native Windows 10 (2004+) / 11 display affinity hides Foxo labels from screen capture while keeping them visible to the player, preventing OCR self-capture flicker loops. |
-| **Physical-Pixel DPR Sync & Worker Threading** | `foxo/worker.py` / `foxo/ui/overlay.py` | Capture, dirty-rect merging, single-thread WinRT COM OCR / RapidOCR, and network IO run off the Qt main thread; coordinates convert cleanly per-monitor DPR at UI boundaries (125% / 150% / 200%). |
+| **Physical-Pixel DPR Sync & Worker Threading** | `foxo/worker.py` / `foxo/ui/overlay.py` | Capture, dirty-rect merging, local PaddleOCR recognition, and network IO run off the Qt main thread; coordinates convert cleanly per-monitor DPR at UI boundaries (125% / 150% / 200%). |
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
@@ -92,9 +89,7 @@ Foxo ships pre-tuned for Azur Promilia's 3D dynamic backgrounds and stylized Jap
 
 - **OS**: Windows 10 (2004+) / Windows 11
 - **Python**: 3.9+ (when running from source)
-- **OCR & Optional GPU Acceleration**:
-  - Install `onnxruntime-directml>=1.19.0` and click to download the Japanese PP-OCRv4 model in **Settings -> Performance** (saved to git-ignored `models/ocr/`) for GPU-accelerated stylized-font OCR;
-  - Or install the Windows **Japanese** language pack to enable native VRAM-free WinRT OCR; otherwise Foxo falls back automatically to CPU RapidOCR (ONNX).
+- Choose or download a Japanese recognition model in **Settings → Performance**. CPU inference works with the standard dependencies. DirectML GPU acceleration is optional.
 
 ### Run from Source
 
@@ -117,8 +112,15 @@ python -m foxo
 ### Portable Single-File Executable (`Foxo.exe`)
 
 - Building with `pyinstaller foxo.spec --clean --noconfirm` produces a standalone `dist/Foxo.exe`.
-- On first run, built-in `data/*.json` dictionaries and game packs are seeded beside `Foxo.exe` without overwriting user modifications; `config.json` and `translate_cache.db` remain portable in the executable directory.
-- The **About** page supports checking and installing updates from GitHub official releases with automatic mirror fallback.
+- The portable build uses a separate glossary pack and stores its settings and translation cache beside the client.
+
+### Japanese menu OCR
+
+The portable ZIP includes the **PP-OCRv6 medium Japanese UI** recognizer. Under **Settings → Performance**, select the specialized **PP-OCRv5 server Japanese UI** for comparison, **PP-OCRv6 small** for CPU-only use, or the original v5 mobile/server. Existing model selections carry over from v0.2.0. Foxo downloads missing weights on request, verifies their SHA-256 and stores them in `models/ocr/`. The specialized model archives are verified before extraction. [Japanese UI model packages](https://github.com/ExpGiftia/Foxo/releases/tag/ocr-ja-ui-v1)
+
+Local OCR works on CPU or supported DirectML adapters. The default translation provider, MyMemory, receives recognized text for glossary misses. Online OCR is off by default. If enabled, F8 or a manual tray refresh sends a screenshot of the captured area, including overlapping windows, to Google Vision or your configured Baidu relay. These credentials stay in memory for the session. [Baidu relay setup](deploy/baidu_ocr/README.md)
+
+Run `python -m tests.benchmark_jp_menu` to measure local recognition accuracy and latency on five synthetic menu labels. Use `--model server` or `--model mobile` to compare installed models. The benchmark prints the active recognition provider. Add `--cpu` to measure CPU execution. With the environment variable set, add `--cloud` to send that same generated image once and measure Google Vision latency including the network round trip.
 
 ### Recommended In-Game Setup
 
@@ -130,6 +132,28 @@ python -m foxo
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
 </div>
+
+### First-run Japanese glossary
+
+You can skip glossary setup and use your configured translation provider, or import your own dictionary.
+
+Distributors can set `glossary_resource_url` in `config.json` to an HTTPS link to the full pack. To enable MirrorChyan, set the assigned `rid` in `glossary_mirror` and only add `os`, `arch` and `channel` as agreed with the service. The stable client uses GitHub Releases by default. MirrorChyan registration is pending. First-run setup requests a full pack. An optional CDK is held in memory for this session. If the mirror returns no download URL, Foxo can use the configured direct link or a local ZIP. Resource requests contain no screenshots or recognized text. [MirrorChyan integration guide](https://github.com/MirrorChyan/docs/blob/main/Integration.md)
+
+Foxo supports base terms, description templates and user dictionaries. Installed dictionaries are editable compact UTF-8 JSON. Foxo does not keep a second copy of a downloaded archive.
+
+### Update the client and glossary
+
+Choose **检查更新** (Check for updates) in the main window and select the executable or the glossary. Select the publisher's local `releases.json`, or set `update_catalog_url` to an HTTPS catalog hosted alongside its two files. Use a catalog from a publisher you trust. When a source is configured, the client checks versions in the background at startup. Disable this in the update window if desired. Downloads start after confirmation.
+
+Configure the officially assigned MirrorChyan details separately in `client_mirror` and `glossary_mirror`. Executable updates use the full `Foxo.exe`, exit the running client, replace it, and restart. The previous executable is kept at `.foxo-client-update/previous.exe`. Settings, models and dictionaries are preserved. Glossary updates accept full or incremental ZIPs including removals. The installer checks SHA-256 and validates the JSON, backs up files it replaces (including edits) to `data/.foxo-updates/previous.zip`, and recovers interrupted transactions on startup. Restart to use an updated glossary.
+
+To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.2.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
+
+### Local glossary and backup translation
+
+The optional local glossary is a UTF-8 JSON object mapping Japanese labels to Simplified Chinese translations. Save it as `data/local_glossaries/azur_promilia.json`, select the Azur Promilia game pack and restart Foxo. Exact matches are translated locally. Numeric placeholders match whole labels and preserve the values on screen.
+
+To translate new labels after a game update, enable **Use a backup API for glossary and cache misses**, enter a Chat Completions URL, model and API key, and save. This option defaults to off. A loopback endpoint may use an empty key. When enabled, the backup takes over unresolved text, deduplicates it within each frame, and uses the existing cache setting. The request contains the model name, fixed instructions and unmatched OCR text. F8 online OCR has a separate screenshot-sharing setting.
 
 ## Global Hotkeys
 
@@ -175,7 +199,7 @@ To make skill upgrades, stat changes, and common UI labels instant and immune to
 2. **Numeric Parameter Templates (`{0}`)**: Extracts numbers and percentages into placeholders automatically so upgraded skills/items match and refill live values.
 3. **2-Gram Fuzzy Matching**: Inverted 2-gram index tolerates 1-2 OCR character errors on long descriptions.
 
-Includes the built-in **Azur Promilia (JP)** pack (`data/packs/azur_promilia.json`, `354` proper-noun terms + `247` skill/kibo/equipment templates) paired with a `1,758`-entry official BWIKI reference library (`data/references/azur_promilia.json`), editable via the 3-tab interactive dialog with per-entry toggles and CSV/TSV/JSON import.
+The portable build installs the JP glossary separately. The source checkout also includes the optional BWIKI reference catalog for glossary editing.
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
@@ -210,16 +234,15 @@ Foxo/
 │   ├── capture.py               # Window enumeration, mss capture, block hash & Win32 flags
 │   ├── dxgi_capture.py          # Singleton DXGI capture & dirty-rect merge/expand
 │   ├── hotkey.py                # System-wide global hotkeys (F6 / F7 / F8)
-│   ├── ocr_winrt.py             # Single-thread COM WinRT OCR & leading icon trimming
+│   ├── ocr_cloud.py             # Google Vision requests and line coordinates
 │   ├── ocr_advanced.py          # Multi-scale RapidOCR, DirectML safety & temporal filter
-│   ├── ocr_models.py            # DirectML detection & JP PP-OCRv4 mirror downloader
+│   ├── ocr_models.py            # PP-OCRv5 model download, verification and DirectML detection
 │   ├── color_sampler.py         # Perimeter median bg sampling & contrast ink selection
 │   ├── game_pack.py             # 3-tier game pack engine & reference loader
 │   ├── translation.py           # Providers, turbo express-lane chunking & Prompt Cache
 │   ├── translate_cache.py       # SQLite WAL persistent cache & VACUUM cleanup
 │   ├── worker.py                # Async pipeline (noise cleaning / sliding-window AI / preemption)
 │   ├── state.py                 # Cross-frame state container
-│   ├── updater.py               # GitHub release & mirror update checker / installer
 │   ├── i18n.py                  # Bilingual UI string dictionary
 │   ├── logo.py                  # Sharp fox-ear vector logo renderer & alpha trimming
 │   └── ui/
@@ -228,8 +251,7 @@ Foxo/
 │       ├── settings_window.py   # Main window, settings panel & tray menu integration
 │       ├── overlay.py           # Adaptive-blending transparent click-through overlay
 │       ├── game_dict_dialog.py  # 3-tab dictionary, game pack & reference editor
-│       ├── region_selector.py   # High-DPI region selection overlay
-│       └── welcome_wizard.py    # Onboarding wizard dialog
+│       └── region_selector.py   # High-DPI region selection overlay
 ├── data/
 │   ├── game_dict.json           # General game UI glossary seed
 │   ├── packs/

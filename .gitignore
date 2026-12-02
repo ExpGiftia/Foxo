@@ -12,6 +12,8 @@ build/
 venv/
 env/
 .venv/
+.venv312/
+wheels/
 
 # IDE
 .idea/
@@ -27,6 +29,7 @@ config.local.json
 
 # 翻译缓存数据库与 SQLite WAL 伴随文件（运行时生成）
 data/translate_cache.db*
+data/local_glossaries/
 *.db-wal
 *.db-shm
 

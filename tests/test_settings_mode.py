@@ -1,5 +1,6 @@
 """设置页简约/专业模式切换单元测试"""
 
+from concurrent.futures import Future
 import json
 import os
 import tempfile
@@ -44,6 +45,69 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
             with patch.object(config_mod, 'CONFIG_FILE', cfg_path):
                 loaded_pro = config_mod.load_config()
             self.assertEqual(loaded_pro['settings_mode'], 'pro')
+
+    def test_recognizer_selection_survives_reopening_settings(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(config_mod, 'OCR_MODELS_DIR', folder), patch.object(
+            config_mod, 'CONFIG_FILE', os.path.join(folder, 'config.json')
+        ), patch.dict(config, ocr_rec_variant='mobile'):
+            panel = SettingsPanel(logo_icon=QIcon())
+            self.addCleanup(panel.close)
+            panel._switch_tab('perf')
+            selector = panel._ocr_model_selector
+            selector.setCurrentIndex(selector.findData('server'))
+            self.assertEqual(config_mod.load_config()['ocr_rec_variant'], 'server')
+            self.assertIn('84.6', panel._ocr_model_btn.text())
+            panel._switch_tab('provider')
+            panel._switch_tab('perf')
+            self.assertEqual(panel._ocr_model_selector.currentData(), 'server')
+            panel._ocr_model_selector.setCurrentIndex(panel._ocr_model_selector.findData('mobile'))
+            self.assertIn('16.6', panel._ocr_model_btn.text())
+
+    def test_speed_panel_reports_both_providers_and_cancels_retest(self):
+        from PySide6.QtCore import QTimer
+        from foxo.ui.translation_test_dialog import TranslationTestDialog
+
+        with patch.dict(config, translation_source='mymemory'), patch('foxo.ui.settings_window.save_config'), patch(
+            'foxo.ui.translation_test_dialog.get_translate_pool'
+        ) as pool:
+            panel = SettingsPanel(logo_icon=QIcon())
+            self.addCleanup(panel.close)
+            reply = Future()
+            reply.set_result(('中文译文', {'total_ms': 560}))
+            pool.return_value.submit.return_value = reply
+            observed = []
+            def read_dialog():
+                dialog = panel._test_dialog
+                try:
+                    dialog._refresh_result()
+                    observed.append((dialog.ttft_value_label.text(), dialog.speed_value_label.text(),
+                                     dialog.result_label.text()))
+                finally:
+                    dialog.reject()
+            QTimer.singleShot(0, read_dialog)
+            panel._test_translation()
+            self.assertEqual(observed, [('560ms', '--', '中文译文')])
+
+            dialog = TranslationTestDialog(panel, provider='ai')
+            reply = Future()
+            pool.return_value.submit.return_value = reply
+            dialog.start_test()
+            self.assertFalse(dialog.retest_btn.isEnabled())
+            pool.return_value.submit.call_args.args[-2].put(320)
+            dialog._refresh_result()
+            self.assertEqual(dialog.ttft_value_label.text(), '320ms')
+            reply.set_result(('译文', {'total_ms': 820, 'ttft_ms': 320, 'is_stream': True,
+                                      'output_tokens': 21, 'tokens_per_sec': 40, 'tokens_estimated': False}))
+            dialog._refresh_result()
+            self.assertEqual(dialog.speed_value_label.text(), '40.0 tok/s')
+            self.assertEqual(dialog.total_value_label.text(), '820ms')
+            self.assertTrue(dialog.retest_btn.isEnabled())
+            pending = Future()
+            pool.return_value.submit.return_value = pending
+            dialog.retest_btn.click()
+            dialog.reject()
+            self.assertTrue(pending.cancelled())
+            self.assertTrue(pool.return_value.submit.call_args.args[-1].is_set())
 
     def test_mode_toggle_position_and_tab_visibility(self):
         config['settings_mode'] = 'simple'
@@ -126,7 +190,7 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
 
                 for mode in ('simple', 'pro'):
                     win.settings_panel.set_settings_mode(mode, animate=False)
-                    for tab in ('provider', 'ui', 'perf', 'about'):
+                    for tab in ('provider', 'ui', 'perf'):
                         win.settings_panel._switch_tab(tab)
                         self.app.processEvents()
                         cf = win.settings_panel._content_frame
@@ -157,8 +221,7 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
             'AI 最大并发数',
             '极速模式每批条数',
             '显卡加速 OCR (DirectML)',
-            '日文 PP-OCRv4 轻量模型',
-            '下载日文模型 (9.3MB)',
+            '下载模型 ({size} MB)',
         ]
         try:
             with patch('foxo.config.save_config'):

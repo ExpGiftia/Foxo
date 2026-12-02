@@ -4,7 +4,9 @@ import os
 import sys
 import json
 import copy
-import shutil
+from urllib.parse import urlsplit
+
+from foxo.ocr_catalog import RECOGNIZERS
 
 # ============================================================
 # 路径常量（同时兼容源码运行与 PyInstaller 打包后的单文件 Foxo.exe）
@@ -27,56 +29,11 @@ CONFIG_FILE = os.path.join(APP_DIR, 'config.json')
 DEFAULT_DICT_FILE = os.path.join(DATA_DIR, 'game_dict.json')
 
 
-def _ensure_user_data_seeded():
-    """打包版首次启动时，将内置的默认词典与游戏词库包复制到 exe 同级 data/ 目录（不覆盖用户已有修改）"""
-    if not IS_FROZEN:
-        return
-    seed_root = os.path.join(BUNDLE_DIR, 'data')
-    if not os.path.isdir(seed_root):
-        return
-    os.makedirs(DATA_DIR, exist_ok=True)
-    for root, _dirs, files in os.walk(seed_root):
-        rel_dir = os.path.relpath(root, seed_root)
-        dst_dir = DATA_DIR if rel_dir == '.' else os.path.join(DATA_DIR, rel_dir)
-        os.makedirs(dst_dir, exist_ok=True)
-        for fname in files:
-            if not fname.endswith('.json'):
-                continue
-            src_file = os.path.join(root, fname)
-            dst_file = os.path.join(dst_dir, fname)
-            if not os.path.exists(dst_file):
-                try:
-                    shutil.copy2(src_file, dst_file)
-                except Exception as e:
-                    print(f'[Config] 初始化数据文件 {fname} 失败: {e}')
-
-
-_ensure_user_data_seeded()
-
 # ============================================================
-# 作者信息与 GitHub 更新源配置
+# 作者信息
 # ============================================================
 
 AUTHOR_NAME = '今天也困得想睡觉'
-AUTHOR_BILIBILI_URL = 'https://space.bilibili.com/284856636'
-
-# GitHub 仓库标识（格式 'owner/Foxo'），用于官方源与镜像源检测更新
-GITHUB_REPO = 'miaoyu2233/Foxo'
-GITHUB_API_BASE = 'https://api.github.com'
-GITHUB_WEB_BASE = 'https://github.com'
-GITHUB_MIRRORS = (
-    'https://gh-proxy.com/',
-    'https://ghfast.top/',
-    'https://ghproxy.net/',
-)
-
-CURRENT_RELEASE_NOTES = (
-    'Foxo v0.1.0\n'
-    '- Windows 零注入外部透明覆盖层（WS_EX_TRANSPARENT | WS_EX_NOACTIVATE + WDA_EXCLUDEFROMCAPTURE 防自捕获）。\n'
-    '- 支持 DXGI 增量脏矩形截图，并支持 DirectML GPU（日文 PP-OCRv4）/ WinRT 原生 OCR / CPU RapidOCR 智能路由。\n'
-    '- 支持 AI 高并发极速模式（快车道分片 + SSE 流式上屏 + Prompt Cache）、三级游戏词库包与原位底色采样融合。\n'
-    '- 全局热键：F6 开关翻译、F7 显隐覆盖层、F8 强制刷新当前画面。'
-)
 
 # ============================================================
 # AI 翻译源快捷预设（OpenAI 兼容接口）
@@ -101,17 +58,22 @@ AI_PRESETS = [
 # ============================================================
 
 DEFAULT_CONFIG = {
-    # 界面语言与首次启动标记（默认直接进入主界面，不再弹繁琐引导）
+    'glossary_resource_url': 'https://github.com/ExpGiftia/Foxo/releases/download/v0.2.1/Foxo-ja-zh-CN-v2.zip',
+    'glossary_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
+    'client_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
+    'update_catalog_url': 'https://github.com/ExpGiftia/Foxo/releases/latest/download/releases.json',
+    'check_updates_on_start': True,
+    # 界面语言
     'language': 'zh',
-    'first_run_completed': True,
     'settings_mode': 'simple',  # 设置页显示模式: 'simple'（简约） | 'pro'（专业）
 
     # 翻译源
-    'translation_source': 'ai',
+    'translation_source': 'mymemory',
     'baidu': {'appid': '', 'secret': ''},
     'youdao': {'appid': '', 'secret': ''},
     'deepl': {'api_key': ''},
     'mymemory': {'email': ''},
+    'glossary_miss_api': {'enabled': False, 'base_url': '', 'model': '', 'api_key': ''},
     'ai': {
         'base_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
         'api_key': '',
@@ -136,10 +98,11 @@ DEFAULT_CONFIG = {
 
     # 性能 - 黄金级引擎 & OCR 后端
     'capture_engine': 'dxgi',           # 截图引擎: 'dxgi' | 'mss'
-    'ocr_engine': 'auto',               # OCR 引擎: 'auto' | 'winrt' | 'rapidocr'
+    'cloud_ocr_on_refresh': False,
+    'ocr_engine': 'rapidocr_v5',
+    'cloud_ocr_provider': 'google',
+    'ocr_rec_variant': 'ja_ui',
     'use_directml': True,               # 启用 DirectML 显卡加速 RapidOCR（需 onnxruntime-directml）
-    'ocr_rapid_jp_model': True,         # RapidOCR 优先使用日文 PP-OCRv4 轻量识别模型
-    'winrt_scale': 1.0,                 # WinRT 输入图像缩放倍率
     'ai_batch_max_items': 12,           # 非极速模式 AI 并发分片每批最大条数
     'stable_interval_ms': 500,          # 动态背景稳定后的温和轮询间隔
     'enable_cache': True,               # 翻译结果 SQLite 缓存
@@ -195,13 +158,32 @@ DEFAULT_CONFIG = {
     # 选区模式 - 一句话模式
     'sentence_mode': False,
 
-    # 关于与自动更新
-    'auto_check_update': True,
 }
 
 # ============================================================
 # 配置读写
 # ============================================================
+
+
+def backup_api_error(settings):
+    """Validate an enabled, independently configured Chat Completions provider."""
+    url = settings['base_url']
+    try:
+        parsed = urlsplit(url)
+        local = parsed.hostname in ('localhost', '127.0.0.1', '::1')
+        valid = ((parsed.scheme == 'https' or (parsed.scheme == 'http' and local)) and parsed.hostname
+                 and parsed.username is None and parsed.password is None
+                 and not parsed.query and not parsed.fragment and not any(c.isspace() for c in url))
+        _ = parsed.port
+    except ValueError:
+        valid = False
+    if not valid:
+        return '请填写有效的备用 API 地址'
+    if not settings['model']:
+        return '请填写备用 API 模型名'
+    if not settings['api_key'] and parsed.hostname not in ('localhost', '127.0.0.1', '::1'):
+        return '请填写备用 API Key'
+    return ''
 
 
 def load_config():
@@ -215,9 +197,30 @@ def load_config():
                         merged[k].update(v)
                     else:
                         merged[k] = v
-                merged.pop('preset', None)
-                merged['first_run_completed'] = True
-                merged['language'] = 'zh'
+                for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update', 'first_run_completed'):
+                    merged.pop(obsolete, None)
+                for section in ('client_mirror', 'glossary_mirror'):
+                    options = merged.get(section)
+                    options = options if isinstance(options, dict) else {}
+                    merged[section] = {k: options[k].strip() if isinstance(options.get(k), str) else ''
+                                       for k in DEFAULT_CONFIG[section]}
+                backup = merged.get('glossary_miss_api')
+                if not isinstance(backup, dict):
+                    backup = {}
+                merged['glossary_miss_api'] = {
+                    'enabled': backup.get('enabled') is True,
+                    **{k: backup[k].strip() if isinstance(backup.get(k), str) else ''
+                       for k in ('base_url', 'model', 'api_key')},
+                }
+                merged['ocr_engine'] = 'rapidocr_v5'
+                variant = merged.get('ocr_rec_variant')
+                if not isinstance(variant, str) or variant not in RECOGNIZERS:
+                    merged['ocr_rec_variant'] = DEFAULT_CONFIG['ocr_rec_variant']
+                for key in ('update_catalog_url', 'glossary_resource_url'):
+                    if not merged.get(key):
+                        merged[key] = DEFAULT_CONFIG[key]
+                if merged.get('language') not in ('zh', 'zh-TW', 'en'):
+                    merged['language'] = 'zh'
                 merged['src_lang'] = 'ja'
                 merged['dest_lang'] = 'zh-CN'
                 if merged.get('settings_mode') not in ('simple', 'pro'):

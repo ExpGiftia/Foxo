@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for Foxo v0.1.0 (单文件 Foxo.exe)"""
+"""PyInstaller spec for the standalone Foxo.exe."""
 
 import os
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
@@ -10,24 +10,13 @@ rapidocr_datas = collect_data_files('rapidocr_onnxruntime')
 onnxrt_datas = collect_data_files('onnxruntime')
 onnxrt_bins = collect_dynamic_libs('onnxruntime')
 
-# 仅收集 data/ 下的种子 JSON（词典与词库包），严禁把本地 translate_cache.db* 打包进发行版 exe
-data_jsons = []
-_data_root = os.path.join(PROJ, 'data')
-if os.path.isdir(_data_root):
-    for _root, _dirs, _files in os.walk(_data_root):
-        _rel_dir = os.path.relpath(_root, PROJ)
-        for _fname in _files:
-            if _fname.endswith('.json'):
-                data_jsons.append((os.path.join(_root, _fname), _rel_dir))
-
 datas = [
     (os.path.join(PROJ, 'assets'), 'assets'),
-] + data_jsons + rapidocr_datas + onnxrt_datas
+] + rapidocr_datas + onnxrt_datas
 
 hiddenimports = [
     'rapidocr_onnxruntime',
     'rapidocr_onnxruntime.utils',
-    'rapidocr_onnxruntime.rapid_ocr_api',
     'onnxruntime',
     'onnxruntime.capi',
     'PIL',
@@ -38,14 +27,7 @@ hiddenimports = [
     'comtypes',
     'comtypes.client',
     'comtypes.stream',
-    'winrt.runtime',
-    'winrt.windows.media.ocr',
-    'winrt.windows.graphics.imaging',
-    'winrt.windows.storage.streams',
-    'winrt.windows.globalization',
-    'winrt.windows.foundation',
-    'winrt.windows.foundation.collections',
-] + collect_submodules('rapidocr_onnxruntime') + collect_submodules('winrt')
+] + collect_submodules('rapidocr_onnxruntime')
 
 icon_path = os.path.join(PROJ, 'assets', 'logo.png')
 
@@ -59,7 +41,7 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
-        'tests', 'pytest', 'matplotlib', 'tkinter',
+        'foxo_local_ui', 'tests', 'pytest', 'matplotlib', 'tkinter',
         'torch', 'torchvision', 'tensorflow', 'tensorboard',
         'pandas', 'scipy', 'sklearn', 'sympy',
         'IPython', 'jupyter', 'notebook',

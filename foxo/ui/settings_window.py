@@ -5,45 +5,38 @@ import time
 import threading
 
 from PySide6.QtCore import (
-    Qt, QTimer, QSize, QRect, QUrl, QPropertyAnimation, QParallelAnimationGroup,
+    Qt, QTimer, QRect, QPropertyAnimation, QParallelAnimationGroup,
     QVariantAnimation, QEasingCurve, Signal, QThread,
 )
 from PySide6.QtGui import (
     QFont, QColor, QPainter, QPen, QBrush, QPixmap, QIcon, QLinearGradient,
-    QAction, QDesktopServices,
 )
 from PySide6.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QPushButton, QComboBox, QHBoxLayout,
-    QSystemTrayIcon, QMenu, QFrame, QRadioButton, QButtonGroup,
+    QSystemTrayIcon, QFrame, QRadioButton, QButtonGroup,
     QInputDialog, QMessageBox, QLineEdit, QDialog,
     QGridLayout, QCheckBox, QSlider, QScrollArea, QSizePolicy,
-    QGraphicsOpacityEffect, QCompleter, QLayout, QProgressBar,
+    QGraphicsOpacityEffect, QCompleter, QLayout,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
 )
 
 from foxo import __version__
 from foxo.config import (
     config, save_config, DEFAULT_CONFIG, AI_PRESETS, PROJECT_ROOT,
-    AUTHOR_NAME, AUTHOR_BILIBILI_URL, IS_FROZEN, APP_DIR,
+    AUTHOR_NAME, backup_api_error,
 )
+from foxo.ocr_baidu import BaiduRelay
+from foxo.ocr_catalog import RECOGNIZERS
+from foxo.ocr_models import (directml_requested, download_v5_rec_model, get_v5_rec_path,
+                             is_directml_available, model_unavailable_message, selected_v5_variant)
 from foxo.i18n import tr
-from foxo.updater import (
-    UpdateInfo,
-    check_for_updates,
-    download_update_asset,
-    get_github_repo,
-    get_github_repo_url,
-    get_local_release_notes,
-    launch_update_script,
-    prepare_windows_exe_update,
-)
 from foxo.translation import (
-    PROVIDERS, translate_one, translate_pool, fetch_ai_models,
-    get_last_ai_latency, warmup_ai_connection,
+    PROVIDERS, translate_pool, fetch_ai_models,
+    warmup_ai_connection,
 )
 from foxo.capture import (
-    enum_visible_windows, capture_fullscreen, capture_region,
-    get_window_rect, is_window_valid, frame_hash, frame_hash_distance,
+    enum_visible_windows, capture_fullscreen,
+    get_window_rect, get_window_process_id, is_window_valid, frame_hash, frame_hash_distance,
     frame_hash_local_distance,
 )
 from foxo.logo import load_logo_icon, load_logo_icon_tight
@@ -60,12 +53,6 @@ except ImportError:
     _DXGI_AVAILABLE = False
     _capture_fullscreen_dxgi = None
 try:
-    from foxo.ocr_winrt import is_available as _winrt_is_available, get_available_languages as _winrt_langs
-    _WINRT_OCR_AVAILABLE = _winrt_is_available()
-except ImportError:
-    _WINRT_OCR_AVAILABLE = False
-    _winrt_langs = lambda: []
-try:
     from foxo.translate_cache import get_batch as _cache_get_batch  # noqa: F401
     _CACHE_AVAILABLE = True
 except ImportError:
@@ -75,22 +62,8 @@ try:
     _ADV_OCR_AVAILABLE = True
 except ImportError:
     _ADV_OCR_AVAILABLE = False
-try:
-    from foxo.ocr_models import (
-        is_directml_available,
-        is_japan_rec_model_ready,
-        download_japan_rec_model,
-    )
-    _DIRECTML_AVAILABLE = is_directml_available()
-except ImportError:
-    _DIRECTML_AVAILABLE = False
 
-    def is_japan_rec_model_ready():
-        return False
-
-    def download_japan_rec_model(*_a, **_kw):
-        raise RuntimeError('ocr_models module missing')
-
+_DIRECTML_AVAILABLE = is_directml_available()
 
 # ============================================================
 # 对话框辅助：修复 WA_TranslucentBackground 主窗口弹出黑窗问题
@@ -233,6 +206,7 @@ from foxo.worker import TranslationWorker, reset_dedup_state, reset_ocr_engine, 
 from foxo.ui.overlay import TranslationOverlay
 from foxo.ui.region_selector import RegionSelector
 from foxo.ui.game_dict_dialog import GameDictDialog
+from foxo.ui.translation_test_dialog import TranslationTestDialog
 from foxo.ui.widgets import (
     AnimatedToggleSwitch,
     AnimatedModeCard,
@@ -256,7 +230,7 @@ from foxo.ui.widgets import (
     show_foxo_message_box,
     style_combobox_popup,
     ui_font,
-    ui_font_qss,
+
     mono_font,
 )
 from foxo.ui.motion import (
@@ -674,637 +648,15 @@ def _is_thread_running(thread) -> bool:
         return False
 
 
-class _TestTranslationThread(QThread):
-    """后台线程执行设置页「测试日译中效果」，实时上报首字延迟与生成速度"""
-    done = Signal(str)
-    latency = Signal(str, int, int)
-    first_token = Signal(int)
-    partial = Signal(str)
-    completed = Signal(dict)
-
-    def __init__(self, text, provider, parent=None):
-        super().__init__(parent)
-        self._text = text
-        self._provider = provider
-        self._cancel_event = threading.Event()
-
-    def cancel(self):
-        self._cancel_event.set()
-
-    def is_cancelled(self) -> bool:
-        return self._cancel_event.is_set()
-
-    def run(self):
-        t0 = time.perf_counter()
-        try:
-            if self._provider == 'ai':
-                from foxo.translation import build_ai_system_prompt, translate_ai_chunk
-                ai_cfg = config.get('ai', {})
-                api_key = (ai_cfg.get('api_key', '') or '').strip()
-                base_url = (ai_cfg.get('base_url', '') or '').strip()
-                model = (ai_cfg.get('model', '') or '').strip()
-                sys_prompt = build_ai_system_prompt('ja', 'zh-CN', is_batch=True)
-                metrics_out = {}
-                stream_buf = []
-
-                def _on_first_token(ms):
-                    if not self._cancel_event.is_set():
-                        self.first_token.emit(int(ms))
-
-                def _on_delta(chunk):
-                    if self._cancel_event.is_set():
-                        return
-                    stream_buf.append(str(chunk))
-                    self.partial.emit(''.join(stream_buf))
-
-                out, err = translate_ai_chunk(
-                    [(0, self._text)], sys_prompt, 'ja', 'zh-CN',
-                    api_key=api_key, base_url=base_url, model=model,
-                    metrics_out=metrics_out,
-                    cancel_event=self._cancel_event,
-                    include_usage=True,
-                    on_first_token=_on_first_token,
-                    on_delta=_on_delta,
-                )
-                elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
-                if self._cancel_event.is_set():
-                    self.completed.emit({
-                        'ok': False,
-                        'cancelled': True,
-                        'provider': 'ai',
-                        'model': model,
-                        'total_ms': elapsed_ms,
-                    })
-                    return
-                if err:
-                    self.completed.emit({
-                        'ok': False,
-                        'cancelled': False,
-                        'provider': 'ai',
-                        'model': model,
-                        'error': str(err),
-                        'total_ms': elapsed_ms,
-                    })
-                    self.done.emit(f'[失败] {err}')
-                elif out.get(0):
-                    translated = str(out[0])
-                    ttft_raw = metrics_out.get('ttft_ms')
-                    ttft_val = int(ttft_raw) if ttft_raw is not None else None
-                    total_val = int(metrics_out.get('total_ms') or (ttft_val if ttft_val is not None else elapsed_ms))
-                    if ttft_val is not None:
-                        self.latency.emit(model, ttft_val, total_val)
-                        delay_tag = f'{ttft_val}ms' if ttft_val < 1000 else f'{ttft_val / 1000.0:.2f}s'
-                        done_msg = f'{translated}\n({tr("首字延迟 {val}", val=delay_tag)})'
-                    else:
-                        done_msg = translated
-                    self.completed.emit({
-                        'ok': True,
-                        'cancelled': False,
-                        'provider': 'ai',
-                        'model': model,
-                        'translated': translated,
-                        'ttft_ms': ttft_val,
-                        'total_ms': total_val,
-                        'output_tokens': metrics_out.get('output_tokens'),
-                        'tokens_per_sec': metrics_out.get('tokens_per_sec'),
-                        'tokens_estimated': metrics_out.get('tokens_estimated', True),
-                        'is_stream': metrics_out.get('is_stream', False),
-                    })
-                    self.done.emit(done_msg)
-                else:
-                    err_msg = tr('接口未返回译文')
-                    self.completed.emit({
-                        'ok': False,
-                        'cancelled': False,
-                        'provider': 'ai',
-                        'model': model,
-                        'error': err_msg,
-                        'total_ms': elapsed_ms,
-                    })
-                    self.done.emit(f'[失败] {err_msg}')
-                return
-
-            from foxo.translation import translate_mymemory, estimate_token_count
-            if self._provider == 'mymemory':
-                res = translate_mymemory(self._text, 'ja', 'zh-CN')
-            else:
-                res = translate_one(self._text, 'ja', 'zh-CN', self._provider)
-            dt_ms = int(round((time.perf_counter() - t0) * 1000))
-            if self._cancel_event.is_set():
-                self.completed.emit({
-                    'ok': False,
-                    'cancelled': True,
-                    'provider': self._provider,
-                    'model': self._provider,
-                    'total_ms': dt_ms,
-                })
-                return
-            if res:
-                translated = str(res)
-                self.latency.emit(self._provider, dt_ms, dt_ms)
-                self.completed.emit({
-                    'ok': True,
-                    'cancelled': False,
-                    'provider': self._provider,
-                    'model': self._provider,
-                    'translated': translated,
-                    'ttft_ms': dt_ms,
-                    'total_ms': dt_ms,
-                    'output_tokens': estimate_token_count(translated),
-                    'tokens_per_sec': None,
-                    'tokens_estimated': True,
-                    'is_stream': False,
-                })
-                self.done.emit(translated)
-            else:
-                err_msg = (
-                    tr('免费翻译接口请求失败或今日额度已用尽')
-                    if self._provider == 'mymemory'
-                    else tr('接口未返回译文')
-                )
-                self.completed.emit({
-                    'ok': False,
-                    'cancelled': False,
-                    'provider': self._provider,
-                    'model': self._provider,
-                    'error': err_msg,
-                    'total_ms': dt_ms,
-                })
-                self.done.emit(f'[失败] {err_msg}')
-        except Exception as e:
-            dt_ms = int(round((time.perf_counter() - t0) * 1000))
-            self.completed.emit({
-                'ok': False,
-                'cancelled': False,
-                'provider': self._provider,
-                'model': '',
-                'error': str(e),
-                'total_ms': dt_ms,
-            })
-            self.done.emit(f'[错误] {e}')
-
-
-class _TranslationTestDialog(QDialog):
-    """Foxo 无边框圆角翻译测试弹窗：立即打开并实时展示首字延迟 (TTFT)、Token 速度与译文"""
-    ai_latency = Signal(str, int, int)
-    DEFAULT_TEST_TEXT = '魔法攻撃力が15%上昇し、10秒間スキルクールタイムを短縮する。'
-
-    def __init__(self, parent=None, provider='ai', text=None, retiring_threads=None):
-        super().__init__(parent)
-        self._provider = provider or 'ai'
-        self._text = text or self.DEFAULT_TEST_TEXT
-        self._retiring_threads = retiring_threads if retiring_threads is not None else set()
-        self._thread = None
-        self._drag_pos = None
-        self._first_show_animated = False
-        self._closed = False
-        self._running = False
-        self._run_token = 0
-        self._started_at = 0.0
-
-        self._elapsed_timer = QTimer(self)
-        self._elapsed_timer.setInterval(100)
-        self._elapsed_timer.timeout.connect(self._on_elapsed_tick)
-
-        self.setWindowTitle(tr('翻译速度与效果测试'))
-        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WA_NoSystemBackground, True)
-        self.setAttribute(Qt.WA_OpaquePaintEvent, False)
-        self.setWindowModality(Qt.ApplicationModal)
-        self.setFont(ui_font(10.0, QFont.Medium))
-
-        if parent is not None and isinstance(parent, QWidget):
-            try:
-                anchor = parent.window() if parent.window() is not None else parent
-                if parent.testAttribute(Qt.WA_DontShowOnScreen) or anchor.testAttribute(Qt.WA_DontShowOnScreen):
-                    self.setAttribute(Qt.WA_DontShowOnScreen, True)
-            except Exception:
-                pass
-
-        self._build_ui()
-
-    @staticmethod
-    def _format_ms(ms: int) -> str:
-        val = max(0, int(ms))
-        return f'{val}ms' if val < 1000 else f'{val / 1000.0:.2f}s'
-
-    @staticmethod
-    def _latency_color(ms: int) -> str:
-        val = max(0, int(ms))
-        if val < 1000:
-            return '#059669'
-        if val <= 2500:
-            return '#DC7B45'
-        return '#D94B4B'
-
-    def _current_target_tag(self) -> str:
-        if self._provider == 'ai':
-            model = ((config.get('ai') or {}).get('model', '') or '').strip()
-            return tr('模型 {name}', name=model or 'AI')
-        p_name = PROVIDERS.get(self._provider, {}).get('name', self._provider)
-        return tr('翻译源 {name}', name=p_name)
-
-    def _make_metric_card(self, title_text: str, sub_text: str):
-        card = QFrame()
-        card.setStyleSheet(
-            'QFrame { background-color: #FAF8F5; border: 1px solid #EAE6E1; border-radius: 12px; }'
-        )
-        lay = QVBoxLayout(card)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(4)
-
-        title_lbl = QLabel(title_text)
-        title_lbl.setFont(ui_font(9.0, QFont.Medium))
-        title_lbl.setStyleSheet('color: #78716C; background: transparent; border: none;')
-        lay.addWidget(title_lbl)
-
-        val_lbl = QLabel('--')
-        val_lbl.setFont(ui_font(14.5, QFont.Bold))
-        val_lbl.setStyleSheet('color: #78716C; background: transparent; border: none;')
-        lay.addWidget(val_lbl)
-
-        sub_lbl = QLabel(sub_text)
-        sub_lbl.setFont(ui_font(8.5, QFont.Medium))
-        sub_lbl.setStyleSheet('color: #A8A29E; background: transparent; border: none;')
-        lay.addWidget(sub_lbl)
-
-        return card, val_lbl, sub_lbl
-
-    def _build_ui(self):
-        frame = FoxoRoundedWindowFrame(shadow_margin=18, border_radius=18)
-        self._frame = frame
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        outer.addWidget(frame)
-
-        sm = frame.SHADOW_MARGIN
-        cl = QVBoxLayout(frame)
-        cl.setContentsMargins(sm + 20, sm + 16, sm + 20, sm + 18)
-        cl.setSpacing(12)
-
-        # 标题栏：标题 + 模型/源胶囊 + 关闭按钮
-        header = QHBoxLayout()
-        header.setSpacing(10)
-
-        title_lbl = QLabel(tr('翻译速度与效果测试'))
-        title_lbl.setFont(ui_font(12.0, QFont.Bold))
-        title_lbl.setStyleSheet('color: #0F172A; background: transparent;')
-        header.addWidget(title_lbl)
-
-        self.target_pill = QLabel(self._current_target_tag())
-        self.target_pill.setFont(ui_font(9.0, QFont.Bold))
-        self.target_pill.setStyleSheet(
-            'color: #B55E31; background-color: #FDF5EE; border: 1px solid #F1C6A5; '
-            'border-radius: 8px; padding: 3px 10px;'
-        )
-        header.addWidget(self.target_pill)
-        header.addStretch(1)
-
-        close_x = IconGhostButton('close', tr('关闭'))
-        close_x.clicked.connect(self.reject)
-        header.addWidget(close_x)
-        cl.addLayout(header)
-
-        # 三项核心性能指标卡片：首字延迟 / Token 速度 / 总耗时
-        metrics_row = QHBoxLayout()
-        metrics_row.setSpacing(10)
-
-        is_ai = self._provider == 'ai'
-        c1, self.ttft_value_label, self.ttft_sub_label = self._make_metric_card(
-            tr('首字延迟 (TTFT)') if is_ai else tr('响应延迟'),
-            tr('首字响应') if is_ai else tr('非流式接口'),
-        )
-        c2, self.speed_value_label, self.speed_sub_label = self._make_metric_card(
-            tr('Token 速度'),
-            tr('流式输出') if is_ai else tr('非流式接口'),
-        )
-        c3, self.total_value_label, self.total_sub_label = self._make_metric_card(
-            tr('总耗时'),
-            '',
-        )
-        metrics_row.addWidget(c1, 1)
-        metrics_row.addWidget(c2, 1)
-        metrics_row.addWidget(c3, 1)
-        cl.addLayout(metrics_row)
-
-        # 实时状态行
-        self.status_label = QLabel('')
-        self.status_label.setFont(ui_font(9.5, QFont.Medium))
-        self.status_label.setStyleSheet('color: #78716C; background: transparent;')
-        self.status_label.setWordWrap(True)
-        cl.addWidget(self.status_label)
-
-        # 原文与译文预览卡
-        preview = QFrame()
-        preview.setStyleSheet(
-            'QFrame { background-color: #FAF8F5; border: 1px solid #EAE6E1; border-radius: 12px; }'
-        )
-        p_lay = QVBoxLayout(preview)
-        p_lay.setContentsMargins(14, 12, 14, 12)
-        p_lay.setSpacing(6)
-
-        src_hdr = QLabel(tr('原文 (日语)'))
-        src_hdr.setFont(ui_font(9.0, QFont.Bold))
-        src_hdr.setStyleSheet('color: #78716C; background: transparent; border: none;')
-        p_lay.addWidget(src_hdr)
-
-        self.source_label = QLabel(self._text)
-        self.source_label.setFont(ui_font(10.0, QFont.Medium))
-        self.source_label.setStyleSheet('color: #44403C; background: transparent; border: none;')
-        self.source_label.setWordWrap(True)
-        self.source_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        p_lay.addWidget(self.source_label)
-
-        sep = QFrame()
-        sep.setFixedHeight(1)
-        sep.setStyleSheet('background-color: #EFECE7; border: none;')
-        p_lay.addWidget(sep)
-
-        dst_hdr = QLabel(tr('译文 (简体中文)'))
-        dst_hdr.setFont(ui_font(9.0, QFont.Bold))
-        dst_hdr.setStyleSheet('color: #78716C; background: transparent; border: none;')
-        p_lay.addWidget(dst_hdr)
-
-        self.result_label = QLabel(tr('等待返回...'))
-        self.result_label.setFont(ui_font(10.5, QFont.Bold))
-        self.result_label.setStyleSheet('color: #78716C; background: transparent; border: none;')
-        self.result_label.setWordWrap(True)
-        self.result_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        p_lay.addWidget(self.result_label)
-
-        cl.addWidget(preview)
-
-        # 底部操作按钮
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(8)
-        btn_row.addStretch(1)
-
-        self.retest_btn = AnimatedSecondaryButton(tr('重新测试'), variant='outline', radius=10)
-        self.retest_btn.setFont(ui_font(10.0, QFont.Medium))
-        self.retest_btn.setFixedHeight(36)
-        self.retest_btn.setMinimumWidth(100)
-        self.retest_btn.clicked.connect(self.start_test)
-        btn_row.addWidget(self.retest_btn)
-
-        self.close_btn = AnimatedPrimaryButton(tr('取消'), variant='primary', radius=10)
-        self.close_btn.setFont(ui_font(10.0, QFont.Bold))
-        self.close_btn.setFixedHeight(36)
-        self.close_btn.setMinimumWidth(96)
-        self.close_btn.clicked.connect(self._on_close_btn_clicked)
-        btn_row.addWidget(self.close_btn)
-
-        cl.addLayout(btn_row)
-
-        self.setMinimumWidth(530)
-        self.adjustSize()
-
-    def _on_elapsed_tick(self):
-        if self._closed or not self._running:
-            return
-        elapsed_s = max(0.0, time.perf_counter() - self._started_at)
-        self.total_value_label.setText(f'{elapsed_s:.1f}s')
-
-    def start_test(self):
-        self.target_pill.setText(self._current_target_tag())
-        if _is_thread_running(self._thread):
-            return
-
-        self._closed = False
-        self._running = True
-        self._run_token += 1
-        tok = self._run_token
-        is_ai = self._provider == 'ai'
-
-        self.ttft_value_label.setText('--')
-        self.ttft_value_label.setStyleSheet('color: #78716C; background: transparent; border: none;')
-        self.speed_value_label.setText('--')
-        self.speed_value_label.setStyleSheet('color: #78716C; background: transparent; border: none;')
-        self.speed_sub_label.setText(tr('流式输出') if is_ai else tr('非流式接口'))
-        self.total_value_label.setText('0.0s')
-        self.total_value_label.setStyleSheet('color: #0F172A; background: transparent; border: none;')
-        self.total_sub_label.setText('')
-        self.status_label.setText(
-            tr('正在请求翻译，等待首字响应...') if is_ai else tr('正在请求免费翻译接口...')
-        )
-        self.status_label.setStyleSheet('color: #78716C; background: transparent;')
-        self.result_label.setText(tr('等待返回...'))
-        self.result_label.setStyleSheet('color: #78716C; background: transparent; border: none;')
-
-        self.retest_btn.setEnabled(False)
-        self.close_btn.setText(tr('取消'))
-
-        self._started_at = time.perf_counter()
-        self._elapsed_timer.start()
-
-        # parent=None 防止弹窗关闭释放时同步销毁仍在等待网络的后台线程
-        thread = _TestTranslationThread(self._text, self._provider, parent=None)
-        self._thread = thread
-        self._retiring_threads.add(thread)
-
-        def _on_first_token(ttft_ms, expected_tok=tok):
-            if self._closed or expected_tok != self._run_token:
-                return
-            col = self._latency_color(ttft_ms)
-            self.ttft_value_label.setText(self._format_ms(ttft_ms))
-            self.ttft_value_label.setStyleSheet(f'color: {col}; background: transparent; border: none;')
-            self.status_label.setText(tr('已收到首字，正在生成译文...'))
-            self.status_label.setStyleSheet('color: #DC7B45; background: transparent;')
-
-        def _on_latency(model_name, ttft_ms, total_ms, expected_tok=tok):
-            if self._closed or expected_tok != self._run_token:
-                return
-            self.ai_latency.emit(model_name, ttft_ms, total_ms)
-
-        def _on_completed(res, expected_tok=tok):
-            if self._closed or expected_tok != self._run_token:
-                return
-            self._running = False
-            self._elapsed_timer.stop()
-            self.retest_btn.setEnabled(True)
-            self.close_btn.setText(tr('关闭'))
-
-            if res.get('cancelled'):
-                self.status_label.setText(tr('已取消测试'))
-                self.status_label.setStyleSheet('color: #78716C; background: transparent;')
-                return
-
-            total_ms = res.get('total_ms')
-            if total_ms is not None:
-                self.total_value_label.setText(self._format_ms(total_ms))
-                self.total_value_label.setStyleSheet('color: #0F172A; background: transparent; border: none;')
-
-            if res.get('ok'):
-                ttft_ms = res.get('ttft_ms')
-                if ttft_ms is not None:
-                    col = self._latency_color(ttft_ms)
-                    self.ttft_value_label.setText(self._format_ms(ttft_ms))
-                    self.ttft_value_label.setStyleSheet(f'color: {col}; background: transparent; border: none;')
-
-                tps = res.get('tokens_per_sec')
-                out_tok = res.get('output_tokens')
-                is_est = res.get('tokens_estimated', True)
-                if tps is not None and float(tps) > 0:
-                    self.speed_value_label.setText(f'{float(tps):.1f} tok/s')
-                    self.speed_value_label.setStyleSheet('color: #059669; background: transparent; border: none;')
-                    if out_tok:
-                        sub_txt = tr('估算 ({n} tok)', n=int(out_tok)) if is_est else tr('接口统计 ({n} tok)', n=int(out_tok))
-                        self.speed_sub_label.setText(sub_txt)
-                else:
-                    self.speed_value_label.setText('--')
-                    self.speed_value_label.setStyleSheet('color: #78716C; background: transparent; border: none;')
-                    if not res.get('is_stream'):
-                        self.speed_sub_label.setText(tr('非流式接口'))
-
-                self.status_label.setText(tr('测试完成'))
-                self.status_label.setStyleSheet('color: #059669; background: transparent;')
-                self.result_label.setText(str(res.get('translated') or ''))
-                self.result_label.setStyleSheet('color: #0F172A; background: transparent; border: none;')
-            else:
-                err_txt = str(res.get('error') or tr('接口未返回译文'))
-                self.status_label.setText(tr('测试失败：{err}', err=err_txt))
-                self.status_label.setStyleSheet('color: #D94B4B; background: transparent;')
-                self.result_label.setText(err_txt)
-                self.result_label.setStyleSheet('color: #D94B4B; background: transparent; border: none;')
-
-        def _on_finished(th=thread):
-            self._retiring_threads.discard(th)
-            if self._thread is th:
-                self._thread = None
-            th.deleteLater()
-
-        thread.first_token.connect(_on_first_token)
-        thread.latency.connect(_on_latency)
-        thread.completed.connect(_on_completed)
-        thread.finished.connect(_on_finished)
-        thread.start()
-
-    def cancel_active(self):
-        self._closed = True
-        self._running = False
-        self._elapsed_timer.stop()
-        if _is_thread_running(self._thread):
-            self._thread.cancel()
-
-    def _on_close_btn_clicked(self):
-        self.reject()
-
-    def reject(self):
-        self.cancel_active()
-        super().reject()
-
-    def closeEvent(self, event):
-        self.cancel_active()
-        super().closeEvent(event)
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setCompositionMode(QPainter.CompositionMode_Clear)
-        p.fillRect(self.rect(), QBrush(QColor(0, 0, 0, 0)))
-        p.end()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        if not self._first_show_animated:
-            self._first_show_animated = True
-            animate_window_open(self, rise_px=8)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and is_window_drag_target(self, event.position().toPoint()):
-            self._drag_pos = event.globalPosition() - self.frameGeometry().topLeft()
-            event.accept()
-
-    def mouseMoveEvent(self, event):
-        if event.buttons() & Qt.LeftButton and self._drag_pos is not None:
-            self.move((event.globalPosition() - self._drag_pos).toPoint())
-            event.accept()
-
-    def mouseReleaseEvent(self, event):
-        self._drag_pos = None
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Escape:
-            self.reject()
-            event.accept()
-            return
-        super().keyPressEvent(event)
-
-
-class _UpdateCheckThread(QThread):
-    """后台线程检查 GitHub 官方源与镜像源更新，避免阻塞 Qt 主线程"""
-    checked = Signal(object)
-
-    def __init__(self, repo=None, parent=None):
-        super().__init__(parent)
-        self._repo = repo
-
-    def run(self):
-        try:
-            info = check_for_updates(repo=self._repo)
-        except Exception as e:
-            info = UpdateInfo(
-                status='error',
-                current_version=__version__,
-                release_notes=get_local_release_notes(),
-                error=str(e),
-            )
-        self.checked.emit(info)
-
-
-class _UpdateDownloadThread(QThread):
-    """后台线程流式下载更新安装包，支持取消与镜像回退"""
-    progress = Signal(int, int, str)
-    finished_ok = Signal(str, str)
-    failed = Signal(str)
-
-    def __init__(
-        self,
-        asset_url,
-        dest_dir,
-        asset_name='',
-        preferred_mirror='',
-        prefer_mirror_first=False,
-        parent=None,
-    ):
-        super().__init__(parent)
-        self._asset_url = asset_url
-        self._dest_dir = dest_dir
-        self._asset_name = asset_name
-        self._preferred_mirror = preferred_mirror
-        self._prefer_mirror_first = bool(prefer_mirror_first)
-        self._cancel_event = threading.Event()
-
-    def cancel(self):
-        self._cancel_event.set()
-
-    def is_cancelled(self) -> bool:
-        return self._cancel_event.is_set()
-
-    def run(self):
-        try:
-            path, src_label = download_update_asset(
-                self._asset_url,
-                self._dest_dir,
-                asset_name=self._asset_name,
-                preferred_mirror=self._preferred_mirror,
-                prefer_mirror_first=self._prefer_mirror_first,
-                progress_cb=lambda done, total, src: self.progress.emit(int(done), int(total), str(src or '')),
-                cancel_event=self._cancel_event,
-            )
-            self.finished_ok.emit(path, src_label)
-        except Exception as e:
-            self.failed.emit(str(e))
-
-
 class _OcrModelDownloadThread(QThread):
-    """后台线程流式下载日文 PP-OCRv4 轻量识别模型，避免阻塞 Qt 主线程"""
+    """后台线程流式下载所选的识别模型，避免阻塞 Qt 主线程"""
     progress = Signal(int, int)
     finished_ok = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, variant, parent=None):
         super().__init__(parent)
+        self.variant = variant
         self._cancel_event = threading.Event()
 
     def cancel(self):
@@ -1312,37 +664,29 @@ class _OcrModelDownloadThread(QThread):
 
     def run(self):
         try:
-            onnx_path, _ = download_japan_rec_model(
-                progress_cb=lambda done, total: self.progress.emit(int(done), int(total)),
-                cancel_event=self._cancel_event,
-            )
+            onnx_path = download_v5_rec_model(progress_cb=self.progress.emit, cancel_event=self._cancel_event,
+                                              variant=self.variant)
             self.finished_ok.emit(str(onnx_path))
-        except Exception as e:
-            self.failed.emit(str(e))
+        except Exception:
+            self.failed.emit(tr('请检查网络、模型校验或目录写入权限'))
 
 
 class SettingsPanel(QFrame):
-    ai_latency = Signal(str, int, int)
-    update_install_requested = Signal(str)
-    update_available_noticed = Signal(object)
 
     def __init__(self, parent=None, on_back=None, logo_icon=None):
         super().__init__(parent)
         self._on_back_callback = on_back
         self._logo_icon = logo_icon
+        self.cloud_ocr_key = ''
+        self.baidu_relay_token = ''
         self._model_fetch_thread = None
         self._model_fetch_token = 0
         self._retiring_threads = set()
-        self._test_thread = None
-        self._update_check_thread = None
-        self._update_download_thread = None
+        self._test_dialog = None
         self._ocr_model_download_thread = None
-        self._update_info = None
-        self._update_checking = False
-        self._update_downloading = False
         self._ocr_model_status_label = None
         self._ocr_model_btn = None
-        self._about_widgets = {}
+        self._ocr_model_selector = None
         self.setObjectName('settingsPanel')
         # 与主窗口同样的无残影配置：避免 Windows 下透明窗口背景与 QSS 渐变合成残影
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -1503,6 +847,7 @@ class SettingsPanel(QFrame):
         nav_logo_lbl.setStyleSheet('background: transparent;')
         nav_brand_row.addWidget(nav_logo_lbl)
         nl_txt = QLabel(tr('Foxo'))
+        nl_txt.setToolTip(f'Foxo v{__version__} · {AUTHOR_NAME}')
         nl_txt.setFont(ui_font(13.0, QFont.Bold))
         nl_txt.setStyleSheet('color: #0F172A; background: transparent;')
         nav_brand_row.addWidget(nl_txt)
@@ -1516,7 +861,6 @@ class SettingsPanel(QFrame):
             ('provider', tr('翻译源')),
             ('ui', tr('界面')),
             ('perf', tr('性能')),
-            ('about', tr('关于')),
         ]:
             btn = AnimatedNavButton(key, text)
             btn.set_external_indicator(True)
@@ -1676,7 +1020,7 @@ class SettingsPanel(QFrame):
         self._clear_cache_btn = None
         self._ocr_model_status_label = None
         self._ocr_model_btn = None
-        self._about_widgets = {}
+        self._ocr_model_selector = None
         self._clear_layout(self.content_container)
 
         is_pro = self._is_pro_mode()
@@ -1690,8 +1034,6 @@ class SettingsPanel(QFrame):
                 tr('调优 DXGI 截屏、OCR 引擎、脏矩形检测与段落合并')
                 if is_pro else tr('选择常用截屏与 OCR 引擎，更多底层参数请切换至专业模式')
             ),
-            'about': tr('版本信息、作者主页与自动检查更新'),
-            'developer': tr('调试信息与恢复出厂配置'),
         }
         self.tab_subtitle.setText(subtitles.get(tab_key, ''))
 
@@ -1701,12 +1043,6 @@ class SettingsPanel(QFrame):
         elif tab_key == 'perf':
             self.tab_title.setText(tr('性能'))
             self._build_perf_tab()
-        elif tab_key == 'about':
-            self.tab_title.setText(tr('关于'))
-            self._build_about_tab()
-        elif tab_key == 'developer':
-            self.tab_title.setText(tr('开发者'))
-            self._build_developer_tab()
         else:
             self.tab_title.setText(tr('界面'))
             self._build_ui_tab()
@@ -1767,17 +1103,63 @@ class SettingsPanel(QFrame):
         t_btn.setFont(ui_font(10.0, QFont.Bold))
         t_btn.setFixedHeight(40)
         t_btn.clicked.connect(self._test_translation)
-        self._test_btn = t_btn
 
         t_row.addWidget(dict_btn)
         t_row.addStretch()
         t_row.addWidget(t_btn)
         c.addLayout(t_row)
 
+        self._add_glossary_miss_settings(c)
         c.addStretch()
 
         self._refresh_provider_ui(self.current_provider)
         self._rebuild_api_form(self.current_provider)
+
+    def _add_glossary_miss_settings(self, layout):
+        saved = config['glossary_miss_api']
+        card = self._make_card()
+        form = QVBoxLayout(card)
+        enabled = QCheckBox(tr('词库和缓存未命中时使用备用 API'))
+        enabled.setChecked(saved['enabled'])
+        form.addWidget(enabled)
+        fields = QWidget()
+        grid = QGridLayout(fields)
+        grid.setContentsMargins(0, 0, 0, 0)
+        edits = {}
+        for row, (key, label, example) in enumerate((
+                ('base_url', 'API 地址', 'https://…/v1'),
+                ('model', '模型名', 'model-name'),
+                ('api_key', 'API Key', ''))):
+            edit = QLineEdit(saved[key])
+            edit.setPlaceholderText(example)
+            if key == 'api_key':
+                edit.setEchoMode(QLineEdit.Password)
+            grid.addWidget(QLabel(tr(label)), row, 0)
+            grid.addWidget(edit, row, 1)
+            edits[key] = edit
+        form.addWidget(fields)
+        fields.setVisible(enabled.isChecked())
+        enabled.toggled.connect(fields.setVisible)
+        note = QLabel(tr('仅向此兼容 Chat Completions 的接口发送未命中的 OCR 文字。'))
+        note.setWordWrap(True)
+        form.addWidget(note)
+        apply = QPushButton(tr('保存备用 API 设置'))
+        form.addWidget(apply)
+
+        def apply_settings():
+            settings = {k: e.text().strip() for k, e in edits.items()}
+            settings['enabled'] = enabled.isChecked()
+            error = backup_api_error(settings) if settings['enabled'] else ''
+            if error:
+                note.setText(tr(error))
+                return
+            config['glossary_miss_api'] = settings
+            save_config(config)
+            reset_dedup_state()
+            note.setText(tr('备用 API 设置已保存'))
+
+        apply.clicked.connect(apply_settings)
+        layout.addWidget(card)
 
     def _on_provider_clicked(self, key):
         self.current_provider = key
@@ -2408,43 +1790,26 @@ class SettingsPanel(QFrame):
         self._dict_dialog.activateWindow()
 
     def _test_translation(self):
-        dlg = _TranslationTestDialog(
-            parent=self,
-            provider=self.current_provider,
-            retiring_threads=self._retiring_threads,
-        )
-        dlg.ai_latency.connect(self.ai_latency)
+        dialog = TranslationTestDialog(self, provider=self.current_provider)
+        self._test_dialog = dialog
         try:
-            anchor = self.window() if self.window() is not None else self
-            pw = anchor.frameGeometry()
-            dlg.adjustSize()
-            dw = dlg.size()
-            dlg.move(
-                pw.center().x() - dw.width() // 2,
-                pw.center().y() - dw.height() // 2,
-            )
-        except Exception:
-            pass
-        self._test_dialog = dlg
-        dlg.start_test()
-        try:
-            dlg.exec()
+            dialog.adjustSize()
+            rect = dialog.frameGeometry()
+            rect.moveCenter(self.window().frameGeometry().center())
+            dialog.move(rect.topLeft())
+            dialog.start_test()
+            dialog.exec()
         finally:
+            dialog.deleteLater()
             self._test_dialog = None
 
     def wait_threads(self, timeout_ms=2000):
-        """退出前等待设置页后台线程结束，防止运行中 QThread 被销毁"""
-        if _is_thread_running(self._update_download_thread):
-            try:
-                self._update_download_thread.cancel()
-            except Exception:
-                pass
+        """退出设置面板时停止测试和下载任务。"""
+        if self._test_dialog is not None:
+            self._test_dialog.reject()
         threads = list(self._retiring_threads)
         for th in (
             self._model_fetch_thread,
-            self._test_thread,
-            self._update_check_thread,
-            self._update_download_thread,
             self._ocr_model_download_thread,
         ):
             if th is not None and th not in threads:
@@ -2465,17 +1830,14 @@ class SettingsPanel(QFrame):
     # ============== 性能页 ==============
 
     def _add_engine_status_badges(self, row_layout):
-        """添加 DXGI / WinRT / GPU / 缓存可用性状态徽标"""
+        """添加 DXGI / GPU / 缓存可用性状态徽标"""
         dxgi_badge = tr('可用') if _DXGI_AVAILABLE else tr('未安装')
         dxgi_badge_color = '#10B981' if _DXGI_AVAILABLE else '#D94B4B'
-        winrt_badge = tr('可用') if _WINRT_OCR_AVAILABLE else tr('未安装')
-        winrt_badge_color = '#10B981' if _WINRT_OCR_AVAILABLE else '#D94B4B'
         dml_badge = tr('可用') if _DIRECTML_AVAILABLE else tr('未安装')
         dml_badge_color = '#10B981' if _DIRECTML_AVAILABLE else '#78716C'
         cache_badge = tr('缓存可用') if _CACHE_AVAILABLE else tr('缓存缺失')
         cache_badge_color = '#10B981' if _CACHE_AVAILABLE else '#D94B4B'
         for txt, col in (('DXGI: ' + dxgi_badge, dxgi_badge_color),
-                         ('WinRT: ' + winrt_badge, winrt_badge_color),
                          ('GPU: ' + dml_badge, dml_badge_color),
                          (cache_badge, cache_badge_color)):
             b_lbl = QLabel(txt)
@@ -2486,16 +1848,8 @@ class SettingsPanel(QFrame):
             )
             row_layout.addWidget(b_lbl)
 
-    def _on_ocr_engine_changed(self, engine_key, checked):
-        if not checked:
-            return
-        config['ocr_engine'] = engine_key
-        save_config(config)
-        reset_ocr_engine()
-        reset_dedup_state()
-
     def _add_ocr_gpu_model_bar(self, target_layout):
-        """在引擎选择下方展示 DirectML 显卡加速与日文 PP-OCRv4 轻量模型状态及下载入口"""
+        """在引擎选择下方展示 DirectML 显卡加速与日文识别模型状态及下载入口"""
         bar = QFrame()
         bar.setObjectName('ocrModelBar')
         bar.setStyleSheet(
@@ -2505,19 +1859,35 @@ class SettingsPanel(QFrame):
         bar_lay.setContentsMargins(12, 8, 10, 8)
         bar_lay.setSpacing(10)
 
+        selector = QComboBox()
+        selector.setAccessibleName(tr('本地识别模型'))
+        for variant, model in RECOGNIZERS.items():
+            selector.addItem(tr(model.label), variant)
+        selector.setCurrentIndex(selector.findData(selected_v5_variant()))
+        selector.currentIndexChanged.connect(lambda: self._on_ocr_model_change(selector.currentData()))
+        self._ocr_model_selector = selector
+        bar_lay.addWidget(selector)
+
         self._ocr_model_status_label = QLabel('')
         self._ocr_model_status_label.setFont(ui_font(9.5, QFont.Medium))
         self._ocr_model_status_label.setStyleSheet('color: #44403C; background: transparent; border: none;')
         self._ocr_model_status_label.setWordWrap(True)
         bar_lay.addWidget(self._ocr_model_status_label, 1)
 
-        self._ocr_model_btn = AnimatedSecondaryButton(tr('下载日文模型 (9.3MB)'), variant='outline', radius=8)
+        self._ocr_model_btn = AnimatedSecondaryButton('', variant='outline', radius=8)
         self._ocr_model_btn.setFont(ui_font(9.2, QFont.Bold))
         self._ocr_model_btn.setFixedHeight(30)
-        self._ocr_model_btn.clicked.connect(self._on_download_jp_model_clicked)
+        self._ocr_model_btn.clicked.connect(self._on_download_ocr_model_clicked)
         bar_lay.addWidget(self._ocr_model_btn, 0, Qt.AlignVCenter)
 
         target_layout.addWidget(bar)
+        self._refresh_ocr_gpu_model_bar()
+
+    def _on_ocr_model_change(self, variant):
+        config['ocr_rec_variant'] = variant
+        save_config(config)
+        reset_ocr_engine()
+        reset_dedup_state()
         self._refresh_ocr_gpu_model_bar()
 
     def _refresh_ocr_gpu_model_bar(self):
@@ -2525,25 +1895,29 @@ class SettingsPanel(QFrame):
         btn = getattr(self, '_ocr_model_btn', None)
         if lbl is None or btn is None:
             return
-        dml_txt = tr('DirectML GPU 已就绪') if _DIRECTML_AVAILABLE else tr('DirectML 未启用（CPU 模式）')
-        ready = is_japan_rec_model_ready()
+        variant = selected_v5_variant()
+        model = RECOGNIZERS[variant]
+        use_dml = _DIRECTML_AVAILABLE and directml_requested()
+        dml_txt = tr('DirectML GPU 已就绪') if use_dml else tr('DirectML 未启用（CPU 模式）')
+        downloading = _is_thread_running(self._ocr_model_download_thread)
+        self._ocr_model_selector.setEnabled(not downloading)
+        ready = bool(get_v5_rec_path())
         if ready:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('日文 PP-OCRv4 模型：已就绪'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('模型已就绪'))
             lbl.setStyleSheet('color: #059669; background: transparent; border: none;')
-            btn.setText(tr('日文模型已就绪'))
+            btn.setText(tr('已下载'))
             btn.setEnabled(False)
         else:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('日文 PP-OCRv4 模型：未下载'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('模型未下载'))
             lbl.setStyleSheet('color: #78716C; background: transparent; border: none;')
-            downloading = _is_thread_running(self._ocr_model_download_thread)
             if downloading:
                 btn.setText(tr('下载中...'))
                 btn.setEnabled(False)
             else:
-                btn.setText(tr('下载日文模型 (9.3MB)'))
+                btn.setText(tr('下载模型 ({size} MB)', size=model.download_mb))
                 btn.setEnabled(True)
 
-    def _on_download_jp_model_clicked(self):
+    def _on_download_ocr_model_clicked(self):
         if _is_thread_running(self._ocr_model_download_thread):
             return
         btn = getattr(self, '_ocr_model_btn', None)
@@ -2552,10 +1926,11 @@ class SettingsPanel(QFrame):
             btn.setEnabled(False)
             btn.setText(tr('下载中...'))
         if lbl is not None:
-            lbl.setText(tr('正在下载日文 PP-OCRv4 轻量识别模型...'))
+            lbl.setText(tr('正在下载 OCR 模型...'))
             lbl.setStyleSheet('color: #B55E31; background: transparent; border: none;')
 
-        worker = _OcrModelDownloadThread(parent=self)
+        self._ocr_model_selector.setEnabled(False)
+        worker = _OcrModelDownloadThread(selected_v5_variant(), parent=self)
         self._ocr_model_download_thread = worker
 
         def _on_prog(done, total):
@@ -2564,14 +1939,12 @@ class SettingsPanel(QFrame):
                 return
             if total > 0:
                 pct = min(100, int(done * 100 / total))
-                cur_lbl.setText(tr('正在下载日文 PP-OCRv4 模型... {pct}%', pct=pct))
+                cur_lbl.setText(tr('正在下载 OCR 模型... {pct}%', pct=pct))
             else:
                 mb = done / (1024.0 * 1024.0)
-                cur_lbl.setText(tr('正在下载日文 PP-OCRv4 模型... {mb:.1f}MB', mb=mb))
+                cur_lbl.setText(tr('正在下载 OCR 模型... {mb:.1f}MB', mb=mb))
 
         def _on_ok(_path):
-            config['ocr_rapid_jp_model'] = True
-            save_config(config)
             reset_ocr_engine()
             reset_dedup_state()
             self._refresh_ocr_gpu_model_bar()
@@ -2590,6 +1963,8 @@ class SettingsPanel(QFrame):
             self._retiring_threads.discard(w)
             if self._ocr_model_download_thread is w:
                 self._ocr_model_download_thread = None
+                if self._ocr_model_selector is not None:
+                    self._ocr_model_selector.setEnabled(True)
             w.deleteLater()
 
         worker.progress.connect(_on_prog)
@@ -2600,36 +1975,6 @@ class SettingsPanel(QFrame):
 
     def _add_engine_selectors(self, target_layout):
         """添加 OCR 引擎与截图引擎单选组"""
-        # OCR 引擎选择（紧凑命名，防止撑宽卡片裁切右侧滑条数值）
-        ocr_row = QHBoxLayout()
-        ocr_row.setSpacing(10)
-        ocr_lbl = QLabel(tr('OCR 引擎'))
-        ocr_lbl.setFont(ui_font(10.0, QFont.Medium))
-        ocr_lbl.setStyleSheet('color: #44403C;')
-        ocr_lbl.setMinimumWidth(94)
-        ocr_lbl.setMaximumWidth(94)
-        ocr_row.addWidget(ocr_lbl)
-        self._ocr_engine_group = QButtonGroup(self)
-        self._ocr_engine_group.setExclusive(True)
-        cur_ocr = config.get('ocr_engine', 'auto')
-        for key, name, tip in (
-            ('auto', tr('自动推荐'), tr('具备显卡加速与日文模型时自动优先 RapidOCR GPU，否则优先 WinRT 原生 OCR')),
-            ('winrt', tr('Windows 原生'), tr('仅使用系统 WinRT OCR，零显存占用')),
-            ('rapidocr', tr('RapidOCR (日文/GPU)'), tr('使用 RapidOCR 本地推理，开启显卡加速与日文模型时抗描边准确度最高')),
-        ):
-            rb = QRadioButton(name)
-            rb.setToolTip(tip)
-            rb.setFont(ui_font(10.0, QFont.Medium))
-            if key == 'winrt' and not _WINRT_OCR_AVAILABLE:
-                rb.setEnabled(False)
-            else:
-                rb.setChecked(cur_ocr == key)
-            rb.toggled.connect(lambda checked, k=key: self._on_ocr_engine_changed(k, checked))
-            self._ocr_engine_group.addButton(rb)
-            ocr_row.addWidget(rb)
-        ocr_row.addStretch()
-        target_layout.addLayout(ocr_row)
-
         # 截图引擎选择（单选）
         cap_row = QHBoxLayout()
         cap_row.setSpacing(10)
@@ -2658,6 +2003,45 @@ class SettingsPanel(QFrame):
         target_layout.addLayout(cap_row)
 
         self._add_ocr_gpu_model_bar(target_layout)
+        cloud_check = QCheckBox(tr('F8 在线复核：上传当前捕获范围至所选服务'))
+        enabled = bool(config.get('cloud_ocr_on_refresh', False))
+        cloud_check.setChecked(enabled)
+        target_layout.addWidget(cloud_check)
+        provider = QComboBox()
+        provider.addItem('Google Vision', 'google')
+        provider.addItem(tr('百度智能云（自有中转）'), 'baidu')
+        provider.setCurrentIndex(max(0, provider.findData(config.get('cloud_ocr_provider', 'google'))))
+        target_layout.addWidget(provider)
+        relay_edit = QLineEdit(self.baidu_relay_token)
+        relay_edit.setEchoMode(QLineEdit.Password)
+        relay_edit.setPlaceholderText(tr('中转访问令牌（仅本次运行）'))
+        relay_edit.textChanged.connect(lambda value: setattr(self, 'baidu_relay_token', value.strip()))
+        relay_edit.setToolTip('FOXO_BAIDU_RELAY_URL')
+        target_layout.addWidget(relay_edit)
+        key_edit = QLineEdit(self.cloud_ocr_key)
+        key_edit.setEchoMode(QLineEdit.Password)
+        key_edit.setPlaceholderText(tr('Google Vision API Key（仅本次运行，也可设置 GOOGLE_VISION_API_KEY）'))
+        target_layout.addWidget(key_edit)
+
+        def update_cloud_fields():
+            checked = cloud_check.isChecked()
+            baidu = provider.currentData() == 'baidu'
+            provider.setVisible(checked)
+            relay_edit.setVisible(checked and baidu)
+            key_edit.setVisible(checked and not baidu)
+
+        def save_cloud_choice():
+            config['cloud_ocr_on_refresh'] = cloud_check.isChecked()
+            config['cloud_ocr_provider'] = provider.currentData()
+            update_cloud_fields()
+            save_config(config)
+
+        update_cloud_fields()
+        provider.currentIndexChanged.connect(save_cloud_choice)
+
+        key_edit.textChanged.connect(lambda value: setattr(self, 'cloud_ocr_key', value.strip()))
+        cloud_check.toggled.connect(save_cloud_choice)
+
 
     def _build_perf_tab(self):
         c = self.content_container
@@ -2803,7 +2187,7 @@ class SettingsPanel(QFrame):
         gold_lay.addLayout(gold_title_row)
 
         gold_desc = QLabel(tr(
-            '通过 DXGI 高速截图、Windows 原生 OCR（日文极速）、局部脏矩形增量更新与 SQLite 缓存，'
+            '通过 DXGI 高速截图、本地 OCR 识别、局部脏矩形增量更新与 SQLite 缓存，'
             '在全屏和游戏窗口模式下实现「固定 UI 稳住不闪 + 详情实时刷新」。'
         ))
         gold_desc.setFont(ui_font(9.5, QFont.Medium))
@@ -2818,8 +2202,6 @@ class SettingsPanel(QFrame):
         gold_items = [
             ('显卡加速 OCR (DirectML)', '使用独显/核显加速 RapidOCR，免去纯 CPU 高耗时推理',
                 'use_directml', True, _DIRECTML_AVAILABLE),
-            ('日文 PP-OCRv4 轻量模型', 'RapidOCR 优先加载日文专用识别模型，显著提升假名与描边字准确率',
-                'ocr_rapid_jp_model', True, True),
             ('翻译结果缓存', 'SQLite 持久化缓存翻译结果，重复内容 0 延迟',
                 'enable_cache', True, _CACHE_AVAILABLE),
             ('增量 OCR（脏矩形）', '全屏与游戏窗口均生效：固定 UI 不重算，仅刷新像素变化区域',
@@ -3091,7 +2473,7 @@ class SettingsPanel(QFrame):
     def _on_perf_toggle(self, key, value):
         config[key] = value
         save_config(config)
-        if key in ('use_directml', 'ocr_rapid_jp_model'):
+        if key == 'use_directml':
             reset_ocr_engine()
             reset_dedup_state()
             self._refresh_ocr_gpu_model_bar()
@@ -3224,39 +2606,22 @@ class SettingsPanel(QFrame):
         config['capture_engine'] = engine_key
         save_config(config)
 
-    # ============== 初始化 ==============
-
-    def _on_reset_defaults(self):
-        """点击「初始化」后弹出引导对话框，完成后自动重启应用
-
-        重启原因：语言切换等需要全新进程才能确保所有 UI 文本、
-        OCR 参数、缓存等完全重新加载，避免半刷新状态。
-        """
-        from foxo.ui.welcome_wizard import WelcomeWizard
-        # 先重置 config 到默认值（但保留 first_run_completed，避免重复弹窗）
-        import copy
-        defaults = copy.deepcopy(DEFAULT_CONFIG)
-        first_run_flag = config.get('first_run_completed', True)
-        config.clear()
-        config.update(defaults)
-        config['first_run_completed'] = first_run_flag
-        save_config(config)
-
-        # 弹出引导对话框（is_reset=True 显示「初始化设置」标题）
-        # self 是 SettingsPanel，self.window() 是主窗口 SettingsWindow
-        main_win = self.window()
-        wizard = WelcomeWizard(main_win, is_reset=True)
-        # 隐藏主窗口（含 SettingsPanel），让引导对话框独占屏幕
-        main_win.hide()
-        # wizard._finish() 会通过 QApplication.exit(RESTART_EXIT_CODE) 触发应用重启
-        # exec() 返回后进程即将退出，无需执行后续 UI 操作
-        wizard.exec()
-        return
-
     # ============== 界面页 ==============
 
     def _build_ui_tab(self):
         c = self.content_container
+
+        from foxo.i18n import SUPPORTED_LANGS
+        language = QComboBox()
+        for code, name in SUPPORTED_LANGS.items():
+            language.addItem(name, code)
+        language.setCurrentIndex(language.findData(config.get('language', 'zh')))
+        def save_language(index):
+            config['language'] = language.itemData(index)
+            save_config(config)
+        language.currentIndexChanged.connect(save_language)
+        c.addWidget(QLabel(tr('界面语言（重启后生效）')))
+        c.addWidget(language)
 
         # 翻译弹层样式
         style_card = self._make_card()
@@ -3428,694 +2793,9 @@ class SettingsPanel(QFrame):
 
         c.addStretch()
 
-    # ============== 关于页与自动更新 ==============
-
-    @staticmethod
-    def _format_update_bytes(num_bytes: int) -> str:
-        val = max(0, int(num_bytes or 0))
-        if val < 1024:
-            return f'{val} B'
-        if val < 1024 * 1024:
-            return f'{val / 1024:.1f} KB'
-        return f'{val / (1024 * 1024):.1f} MB'
-
-    def _build_about_tab(self):
-        c = self.content_container
-
-        # 卡片 1：软件信息、当前版本与作者跳转
-        info_card = self._make_card()
-        i_lay = QVBoxLayout(info_card)
-        i_lay.setContentsMargins(18, 16, 18, 16)
-        i_lay.setSpacing(12)
-
-        brand_row = QHBoxLayout()
-        brand_row.setSpacing(12)
-
-        logo_lbl = QLabel()
-        if self._logo_icon is not None and not self._logo_icon.isNull():
-            logo_lbl.setPixmap(self._logo_icon.pixmap(44, 44))
-        logo_lbl.setFixedSize(44, 44)
-        logo_lbl.setAlignment(Qt.AlignCenter)
-        logo_lbl.setStyleSheet('background: transparent;')
-        brand_row.addWidget(logo_lbl)
-
-        brand_col = QVBoxLayout()
-        brand_col.setSpacing(3)
-
-        name_ver_row = QHBoxLayout()
-        name_ver_row.setSpacing(8)
-        app_lbl = QLabel(tr('Foxo'))
-        app_lbl.setFont(ui_font(13.5, QFont.Bold))
-        app_lbl.setStyleSheet('color: #0F172A;')
-        name_ver_row.addWidget(app_lbl)
-
-        ver_badge = QLabel(f'v{__version__}')
-        ver_badge.setFont(ui_font(9.0, QFont.Bold))
-        ver_badge.setStyleSheet(
-            'color: #B55E31; background: #FDF5EE; padding: 2px 9px; '
-            'border-radius: 8px; border: 1px solid #F5D8C0;'
-        )
-        name_ver_row.addWidget(ver_badge)
-        name_ver_row.addStretch()
-        brand_col.addLayout(name_ver_row)
-
-        desc_lbl = QLabel(tr('实时屏幕翻译工具'))
-        desc_lbl.setFont(ui_font(9.5, QFont.Medium))
-        desc_lbl.setStyleSheet('color: #78716C;')
-        brand_col.addWidget(desc_lbl)
-        brand_row.addLayout(brand_col, 1)
-        i_lay.addLayout(brand_row)
-
-        sep1 = QFrame()
-        sep1.setFixedHeight(1)
-        sep1.setStyleSheet('background: #EFECE7; border: none;')
-        i_lay.addWidget(sep1)
-
-        # 作者行（哔哩哔哩主页跳转）
-        author_row = QHBoxLayout()
-        author_row.setSpacing(12)
-        author_col = QVBoxLayout()
-        author_col.setSpacing(2)
-        author_k = QLabel(tr('作者'))
-        author_k.setFont(ui_font(9.2, QFont.Medium))
-        author_k.setStyleSheet('color: #78716C;')
-        author_v = QLabel(f'{AUTHOR_NAME}  ·  {tr("哔哩哔哩个人空间")}')
-        author_v.setFont(ui_font(10.0, QFont.Bold))
-        author_v.setStyleSheet('color: #0F172A;')
-        author_v.setWordWrap(True)
-        author_col.addWidget(author_k)
-        author_col.addWidget(author_v)
-        author_row.addLayout(author_col, 1)
-
-        author_btn = AnimatedSecondaryButton(tr('访问作者主页'), variant='accent_soft', radius=9)
-        author_btn.setFont(ui_font(9.5, QFont.Bold))
-        author_btn.setFixedHeight(34)
-        author_btn.clicked.connect(self._open_author_space)
-        author_row.addWidget(author_btn, 0, Qt.AlignVCenter)
-        i_lay.addLayout(author_row)
-
-        # GitHub 仓库行
-        repo_row = QHBoxLayout()
-        repo_row.setSpacing(12)
-        repo_col = QVBoxLayout()
-        repo_col.setSpacing(2)
-        repo_k = QLabel(tr('GitHub 仓库'))
-        repo_k.setFont(ui_font(9.2, QFont.Medium))
-        repo_k.setStyleSheet('color: #78716C;')
-        repo_v = QLabel('')
-        repo_v.setFont(ui_font(9.5, QFont.Medium))
-        repo_v.setStyleSheet('color: #44403C;')
-        repo_v.setWordWrap(True)
-        repo_col.addWidget(repo_k)
-        repo_col.addWidget(repo_v)
-        repo_row.addLayout(repo_col, 1)
-
-        repo_btn = AnimatedSecondaryButton(tr('打开仓库'), variant='outline', radius=9)
-        repo_btn.setFont(ui_font(9.5, QFont.Bold))
-        repo_btn.setFixedHeight(34)
-        repo_btn.clicked.connect(self._open_github_repo)
-        repo_row.addWidget(repo_btn, 0, Qt.AlignVCenter)
-        i_lay.addLayout(repo_row)
-
-        c.addWidget(info_card)
-
-        # 卡片 2：GitHub 检查更新（官方源优先 + 镜像源自动回退）与自动更新
-        upd_card = self._make_card()
-        u_lay = QVBoxLayout(upd_card)
-        u_lay.setContentsMargins(18, 16, 18, 16)
-        u_lay.setSpacing(10)
-
-        u_head = QHBoxLayout()
-        u_head.setSpacing(8)
-        u_title = QLabel(tr('检查更新与自动更新'))
-        u_title.setFont(ui_font(11.0, QFont.Bold))
-        u_title.setStyleSheet('color: #0F172A;')
-        u_head.addWidget(u_title)
-        u_head.addStretch()
-
-        status_badge = QLabel('')
-        status_badge.setFont(ui_font(8.8, QFont.Bold))
-        u_head.addWidget(status_badge)
-        u_lay.addLayout(u_head)
-
-        u_desc = QLabel(tr('默认优先使用 GitHub 官方源检测更新，网络异常时自动切换镜像源。'))
-        u_desc.setFont(ui_font(9.3, QFont.Medium))
-        u_desc.setStyleSheet('color: #78716C;')
-        u_desc.setWordWrap(True)
-        u_lay.addWidget(u_desc)
-
-        auto_row = QHBoxLayout()
-        auto_row.setSpacing(10)
-        auto_lbl = QLabel(tr('启动时自动检查更新'))
-        auto_lbl.setFont(ui_font(10.0, QFont.Medium))
-        auto_lbl.setStyleSheet('color: #44403C;')
-        auto_row.addWidget(auto_lbl)
-        auto_row.addStretch()
-        auto_toggle = AnimatedToggleSwitch(checked=bool(config.get('auto_check_update', True)))
-        auto_toggle.toggled.connect(self._on_auto_check_toggle)
-        auto_row.addWidget(auto_toggle)
-        u_lay.addLayout(auto_row)
-
-        status_lbl = QLabel('')
-        status_lbl.setFont(ui_font(9.3, QFont.Medium))
-        status_lbl.setStyleSheet('color: #44403C;')
-        status_lbl.setWordWrap(True)
-        u_lay.addWidget(status_lbl)
-
-        progress_bar = QProgressBar()
-        progress_bar.setFixedHeight(8)
-        progress_bar.setRange(0, 100)
-        progress_bar.setValue(0)
-        progress_bar.setTextVisible(False)
-        progress_bar.setStyleSheet(
-            'QProgressBar { background: #F2EFEA; border: none; border-radius: 4px; } '
-            'QProgressBar::chunk { background: #DC7B45; border-radius: 4px; }'
-        )
-        progress_bar.hide()
-        u_lay.addWidget(progress_bar)
-
-        u_btn_row = QHBoxLayout()
-        u_btn_row.setSpacing(10)
-        check_btn = AnimatedPrimaryButton(tr('GitHub 检查更新'), variant='primary', radius=10)
-        check_btn.setFont(ui_font(9.8, QFont.Bold))
-        check_btn.setFixedHeight(38)
-        check_btn.clicked.connect(lambda: self.start_update_check(manual=True))
-        u_btn_row.addWidget(check_btn)
-
-        auto_update_btn = AnimatedSecondaryButton(tr('立即自动更新'), variant='accent_soft', radius=10)
-        auto_update_btn.setFont(ui_font(9.8, QFont.Bold))
-        auto_update_btn.setFixedHeight(38)
-        auto_update_btn.clicked.connect(self._on_auto_update_btn_clicked)
-        u_btn_row.addWidget(auto_update_btn)
-        u_btn_row.addStretch()
-        u_lay.addLayout(u_btn_row)
-
-        c.addWidget(upd_card)
-
-        # 卡片 3：更新公告
-        notes_card = self._make_card()
-        n_lay = QVBoxLayout(notes_card)
-        n_lay.setContentsMargins(18, 16, 18, 16)
-        n_lay.setSpacing(8)
-
-        n_head = QHBoxLayout()
-        n_head.setSpacing(8)
-        n_title = QLabel(tr('更新公告'))
-        n_title.setFont(ui_font(11.0, QFont.Bold))
-        n_title.setStyleSheet('color: #0F172A;')
-        n_head.addWidget(n_title)
-        n_head.addStretch()
-
-        notes_ver_lbl = QLabel('')
-        notes_ver_lbl.setFont(ui_font(9.0, QFont.Medium))
-        notes_ver_lbl.setStyleSheet('color: #78716C;')
-        n_head.addWidget(notes_ver_lbl)
-        n_lay.addLayout(n_head)
-
-        notes_box = QFrame()
-        notes_box.setStyleSheet(
-            'QFrame { background: #FAF8F5; border: 1px solid #EAE6E1; border-radius: 10px; }'
-        )
-        nb_lay = QVBoxLayout(notes_box)
-        nb_lay.setContentsMargins(12, 10, 12, 10)
-        notes_lbl = QLabel('')
-        notes_lbl.setFont(ui_font(9.4, QFont.Medium))
-        notes_lbl.setStyleSheet('color: #44403C; background: transparent; border: none;')
-        notes_lbl.setWordWrap(True)
-        notes_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        nb_lay.addWidget(notes_lbl)
-        n_lay.addWidget(notes_box)
-
-        notes_hint_lbl = QLabel(
-            tr('GitHub 页面暂未创建，当前显示本地版本公告；配置仓库后将自动拉取在线更新公告。')
-        )
-        notes_hint_lbl.setFont(ui_font(9.0, QFont.Medium))
-        notes_hint_lbl.setStyleSheet('color: #A8A29E;')
-        notes_hint_lbl.setWordWrap(True)
-        n_lay.addWidget(notes_hint_lbl)
-
-        c.addWidget(notes_card)
-        c.addStretch()
-
-        self._about_widgets = {
-            'author_btn': author_btn,
-            'repo_val_lbl': repo_v,
-            'repo_btn': repo_btn,
-            'status_badge': status_badge,
-            'auto_toggle': auto_toggle,
-            'status_lbl': status_lbl,
-            'progress_bar': progress_bar,
-            'check_btn': check_btn,
-            'auto_update_btn': auto_update_btn,
-            'notes_ver_lbl': notes_ver_lbl,
-            'notes_lbl': notes_lbl,
-            'notes_hint_lbl': notes_hint_lbl,
-        }
-        self._refresh_about_ui()
-
-    def _set_about_badge(self, badge_lbl, text: str, color: str):
-        badge_lbl.setText(text)
-        badge_lbl.setStyleSheet(
-            f'color: {color}; background: {color}14; padding: 2px 9px; '
-            f'border-radius: 8px; border: 1px solid {color}38;'
-        )
-
-    def _refresh_about_ui(self):
-        if self._current_tab != 'about' or not self._about_widgets:
-            return
-        w = self._about_widgets
-        required_keys = (
-            'repo_val_lbl', 'status_badge', 'status_lbl', 'progress_bar',
-            'check_btn', 'auto_update_btn', 'notes_ver_lbl', 'notes_lbl', 'notes_hint_lbl',
-        )
-        if not all(k in w and w[k] is not None for k in required_keys):
-            return
-
-        repo_slug = get_github_repo()
-        repo_url = get_github_repo_url()
-        w['repo_val_lbl'].setText(repo_url if repo_url else tr('暂未创建（敬请期待）'))
-
-        info = self._update_info
-        if self._update_downloading:
-            self._set_about_badge(w['status_badge'], tr('下载中'), '#DC7B45')
-            w['check_btn'].setEnabled(False)
-            w['check_btn'].setText(tr('GitHub 检查更新'))
-            w['auto_update_btn'].setEnabled(True)
-            w['auto_update_btn'].setText(tr('取消下载'))
-            w['auto_update_btn'].setToolTip('')
-            w['progress_bar'].setVisible(True)
-        elif self._update_checking:
-            self._set_about_badge(w['status_badge'], tr('正在检测'), '#DC7B45')
-            w['status_lbl'].setText(
-                tr('正在从 GitHub 官方源检查更新（不可用时将自动切换镜像源）...')
-            )
-            w['check_btn'].setEnabled(False)
-            w['check_btn'].setText(tr('检查中...'))
-            w['auto_update_btn'].setEnabled(False)
-            w['auto_update_btn'].setText(tr('立即自动更新'))
-            w['auto_update_btn'].setToolTip('')
-            w['progress_bar'].setVisible(False)
-        elif info is not None:
-            w['progress_bar'].setVisible(False)
-            w['check_btn'].setEnabled(True)
-            w['check_btn'].setText(tr('GitHub 检查更新'))
-            w['auto_update_btn'].setText(tr('立即自动更新'))
-
-            if info.status == 'unconfigured':
-                self._set_about_badge(w['status_badge'], tr('未配置仓库'), '#78716C')
-                w['status_lbl'].setText(
-                    tr('GitHub 页面暂未创建，当前仅保留本地版本信息与检查更新入口；创建仓库并填入仓库地址后即可启用在线检测与自动更新。')
-                )
-                w['auto_update_btn'].setEnabled(False)
-                w['auto_update_btn'].setToolTip(tr('暂无可用新版本可更新，请先执行检查更新。'))
-            elif info.status == 'update_available':
-                self._set_about_badge(w['status_badge'], tr('发现新版本'), '#DC7B45')
-                w['status_lbl'].setText(
-                    tr(
-                        '发现新版本 v{latest}（当前 v{current}，来源：{src}）',
-                        latest=info.latest_version,
-                        current=info.current_version,
-                        src=info.source_label or 'GitHub',
-                    )
-                )
-                can_dl = bool(info.asset_url)
-                w['auto_update_btn'].setEnabled(can_dl)
-                w['auto_update_btn'].setToolTip(
-                    '' if can_dl else tr('当前版本未附带自动下载安装包地址，请前往发布页手动下载。')
-                )
-            elif info.status == 'up_to_date':
-                self._set_about_badge(w['status_badge'], tr('已是最新'), '#10B981')
-                w['status_lbl'].setText(
-                    tr(
-                        '当前已是最新版本 v{ver}（来源：{src}）',
-                        ver=info.current_version,
-                        src=info.source_label or 'GitHub',
-                    )
-                )
-                w['auto_update_btn'].setEnabled(False)
-                w['auto_update_btn'].setToolTip(tr('暂无可用新版本可更新，请先执行检查更新。'))
-            else:
-                self._set_about_badge(w['status_badge'], tr('检测失败'), '#D94B4B')
-                w['status_lbl'].setText(tr('检查更新失败：{err}', err=info.error or ''))
-                w['auto_update_btn'].setEnabled(False)
-                w['auto_update_btn'].setToolTip(tr('暂无可用新版本可更新，请先执行检查更新。'))
-        else:
-            w['progress_bar'].setVisible(False)
-            w['check_btn'].setEnabled(True)
-            w['check_btn'].setText(tr('GitHub 检查更新'))
-            w['auto_update_btn'].setEnabled(False)
-            w['auto_update_btn'].setText(tr('立即自动更新'))
-            w['auto_update_btn'].setToolTip(tr('暂无可用新版本可更新，请先执行检查更新。'))
-            if not repo_slug:
-                self._set_about_badge(w['status_badge'], tr('未配置仓库'), '#78716C')
-                w['status_lbl'].setText(
-                    tr('GitHub 页面暂未创建，当前仅保留本地版本信息与检查更新入口；创建仓库并填入仓库地址后即可启用在线检测与自动更新。')
-                )
-            else:
-                self._set_about_badge(w['status_badge'], tr('等待检测'), '#78716C')
-                w['status_lbl'].setText(
-                    tr('默认优先使用 GitHub 官方源检测更新，网络异常时自动切换镜像源。')
-                )
-
-        if info is not None and info.latest_version:
-            date_part = (info.published_at or '')[:10]
-            ver_txt = f'v{info.latest_version}' + (f' · {date_part}' if date_part else '')
-            w['notes_ver_lbl'].setText(ver_txt)
-            w['notes_lbl'].setText(info.release_notes or get_local_release_notes())
-        else:
-            w['notes_ver_lbl'].setText(tr('当前版本 v{ver}', ver=__version__))
-            w['notes_lbl'].setText(get_local_release_notes())
-
-        w['notes_hint_lbl'].setVisible(not bool(repo_slug))
-
-    def _on_auto_check_toggle(self, checked: bool):
-        config['auto_check_update'] = bool(checked)
-        save_config(config)
-
-    def _open_author_space(self):
-        QDesktopServices.openUrl(QUrl(AUTHOR_BILIBILI_URL))
-
-    def _open_github_repo(self):
-        repo_url = get_github_repo_url()
-        if not repo_url:
-            _show_message_box(
-                self,
-                QMessageBox.Information,
-                tr('GitHub 页面暂未创建'),
-                tr('GitHub 仓库页面暂未创建，待发布后将在此关联项目主页并支持检查更新与自动更新。'),
-                QMessageBox.Ok,
-                QMessageBox.Ok,
-            )
-            return
-        QDesktopServices.openUrl(QUrl(repo_url))
-
-    def start_update_check(self, manual: bool = True):
-        if self._update_checking:
-            return
-        if not get_github_repo():
-            self._update_info = UpdateInfo(
-                status='unconfigured',
-                current_version=__version__,
-                release_notes=get_local_release_notes(),
-            )
-            self._refresh_about_ui()
-            if manual:
-                _show_message_box(
-                    self,
-                    QMessageBox.Information,
-                    tr('GitHub 页面暂未创建'),
-                    tr('GitHub 仓库页面暂未创建，待发布后将在此关联项目主页并支持检查更新与自动更新。'),
-                    QMessageBox.Ok,
-                    QMessageBox.Ok,
-                )
-            return
-
-        self._update_checking = True
-        self._refresh_about_ui()
-
-        thread = _UpdateCheckThread(parent=self)
-        self._update_check_thread = thread
-        self._retiring_threads.add(thread)
-        thread.checked.connect(lambda info, m=manual: self._on_update_checked(info, m))
-        thread.finished.connect(lambda th=thread: (
-            self._retiring_threads.discard(th),
-            th.deleteLater(),
-        ))
-        thread.start()
-
-    def _on_update_checked(self, info: UpdateInfo, manual: bool = True):
-        self._update_checking = False
-        self._update_info = info
-        self._refresh_about_ui()
-        if not manual and info is not None and info.status == 'update_available':
-            self.update_available_noticed.emit(info)
-
-    def _on_auto_update_btn_clicked(self):
-        if self._update_downloading:
-            th = self._update_download_thread
-            if th is not None:
-                th.cancel()
-            return
-        self._start_auto_update()
-
-    def _start_auto_update(self):
-        info = self._update_info
-        if info is None or not info.has_update:
-            _show_message_box(
-                self,
-                QMessageBox.Information,
-                tr('提示'),
-                tr('暂无可用新版本可更新，请先执行检查更新。'),
-                QMessageBox.Ok,
-                QMessageBox.Ok,
-            )
-            return
-        if not info.asset_url:
-            _show_message_box(
-                self,
-                QMessageBox.Information,
-                tr('提示'),
-                tr('当前版本未附带自动下载安装包地址，请前往发布页手动下载。'),
-                QMessageBox.Ok,
-                QMessageBox.Ok,
-            )
-            return
-
-        self._update_downloading = True
-        self._refresh_about_ui()
-        if self._current_tab == 'about' and self._about_widgets:
-            bar = self._about_widgets.get('progress_bar')
-            lbl = self._about_widgets.get('status_lbl')
-            if bar is not None:
-                bar.setRange(0, 0)
-            if lbl is not None:
-                lbl.setText(tr('正在准备下载更新...'))
-
-        dest_dir = os.path.join(APP_DIR, '_update')
-        thread = _UpdateDownloadThread(
-            info.asset_url,
-            dest_dir,
-            asset_name=info.asset_name,
-            preferred_mirror=info.mirror_prefix,
-            prefer_mirror_first=(info.source_type == 'mirror' and bool(info.mirror_prefix)),
-            parent=self,
-        )
-        self._update_download_thread = thread
-        self._retiring_threads.add(thread)
-        thread.progress.connect(self._on_update_download_progress)
-        thread.finished_ok.connect(self._on_update_downloaded)
-        thread.failed.connect(self._on_update_download_failed)
-        thread.finished.connect(lambda th=thread: (
-            self._retiring_threads.discard(th),
-            th.deleteLater(),
-        ))
-        thread.start()
-
-    def _on_update_download_progress(self, done: int, total: int, src_label: str):
-        if self._current_tab != 'about' or not self._about_widgets:
-            return
-        bar = self._about_widgets.get('progress_bar')
-        lbl = self._about_widgets.get('status_lbl')
-        done_str = self._format_update_bytes(done)
-        if total > 0:
-            pct = min(100, int(done * 100 / total))
-            if bar is not None:
-                if bar.maximum() == 0:
-                    bar.setRange(0, 100)
-                bar.setValue(pct)
-            if lbl is not None:
-                lbl.setText(
-                    tr(
-                        '正在从 {src} 下载... {pct}% ({done}/{total})',
-                        src=src_label or 'GitHub',
-                        pct=pct,
-                        done=done_str,
-                        total=self._format_update_bytes(total),
-                    )
-                )
-        else:
-            if bar is not None and bar.maximum() != 0:
-                bar.setRange(0, 0)
-            if lbl is not None:
-                lbl.setText(
-                    tr('正在从 {src} 下载... {done}', src=src_label or 'GitHub', done=done_str)
-                )
-
-    def _on_update_downloaded(self, path: str, src_label: str):
-        self._update_downloading = False
-        self._refresh_about_ui()
-        if self._current_tab == 'about' and self._about_widgets:
-            lbl = self._about_widgets.get('status_lbl')
-            if lbl is not None:
-                lbl.setText(tr('下载已完成（来源：{src}）', src=src_label or 'GitHub'))
-
-        ver_txt = (
-            self._update_info.latest_version
-            if self._update_info is not None and self._update_info.latest_version
-            else __version__
-        )
-        if IS_FROZEN:
-            confirm = _show_message_box(
-                self,
-                QMessageBox.Question,
-                tr('更新已就绪'),
-                tr(
-                    '新版本 v{ver} 已下载完成（来源：{src}）。\n\n点击「是」立即关闭当前程序并自动替换重启为新版本；点击「否」稍后手动更新。',
-                    ver=ver_txt,
-                    src=src_label or 'GitHub',
-                ),
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.Yes,
-            )
-            if confirm == QMessageBox.Yes:
-                try:
-                    bat_path, _staged = prepare_windows_exe_update(path)
-                    self.update_install_requested.emit(bat_path)
-                except Exception as e:
-                    _show_message_box(
-                        self,
-                        QMessageBox.Warning,
-                        tr('自动更新失败'),
-                        tr('下载或应用更新时出错：{err}', err=str(e)),
-                        QMessageBox.Ok,
-                        QMessageBox.Ok,
-                    )
-        else:
-            _show_message_box(
-                self,
-                QMessageBox.Information,
-                tr('更新已就绪'),
-                tr(
-                    '源码模式暂不支持自动覆盖可执行文件，安装包已保存至：\n{path}\n\n来源：{src}',
-                    path=path,
-                    src=src_label or 'GitHub',
-                ),
-                QMessageBox.Ok,
-                QMessageBox.Ok,
-            )
-
-    def _on_update_download_failed(self, err: str):
-        self._update_downloading = False
-        self._refresh_about_ui()
-        if str(err or '').strip() == '下载已取消':
-            if self._current_tab == 'about' and self._about_widgets:
-                lbl = self._about_widgets.get('status_lbl')
-                if lbl is not None:
-                    lbl.setText(tr('已取消更新下载。'))
-            return
-        _show_message_box(
-            self,
-            QMessageBox.Warning,
-            tr('自动更新失败'),
-            tr('下载或应用更新时出错：{err}', err=str(err or '')),
-            QMessageBox.Ok,
-            QMessageBox.Ok,
-        )
-
-    # ============== 开发者页 ==============
-
-    def _build_developer_tab(self):
-        c = self.content_container
-
-        # 警告提示
-        warn_card = self._make_card()
-        w_lay = QVBoxLayout(warn_card)
-        w_lay.setContentsMargins(18, 16, 18, 16)
-        w_lay.setSpacing(6)
-
-        w_title = QHBoxLayout()
-        w_icon = QLabel('!')
-        w_icon.setAlignment(Qt.AlignCenter)
-        w_icon.setFixedSize(24, 24)
-        w_icon.setFont(ui_font(10.0, QFont.Bold))
-        w_icon.setStyleSheet('color: #D94B4B; background: #FDF2F2; border: 1px solid #F5C2C2; border-radius: 12px;')
-        w_t = QLabel(tr('开发者选项'))
-        w_t.setFont(ui_font(11.5, QFont.Bold))
-        w_t.setStyleSheet('color: #D94B4B;')
-        w_title.addWidget(w_icon)
-        w_title.addWidget(w_t)
-        w_title.addStretch()
-        w_lay.addLayout(w_title)
-
-        w_desc = QLabel(tr('以下选项用于开发者调试或发布前恢复出厂状态，普通用户请勿使用。'))
-        w_desc.setFont(ui_font(9.5, QFont.Medium))
-        w_desc.setStyleSheet('color: #78716C;')
-        w_desc.setWordWrap(True)
-        w_lay.addWidget(w_desc)
-        c.addWidget(warn_card)
-
-        # 恢复出厂设置
-        reset_card = self._make_card()
-        r_lay = QVBoxLayout(reset_card)
-        r_lay.setContentsMargins(18, 16, 18, 16)
-        r_lay.setSpacing(10)
-
-        rt = QLabel(tr('恢复出厂设置'))
-        rt.setFont(ui_font(11.0, QFont.Bold))
-        rt.setStyleSheet('color: #0F172A;')
-        r_lay.addWidget(rt)
-
-        rd = QLabel(tr('将应用恢复到首次启动时的状态：\n• 清空所有配置（翻译源密钥、参数设置等）\n• 清空翻译结果缓存（SQLite）\n• 所有参数恢复默认值\n• 当前设置面板立即刷新'))
-        rd.setFont(ui_font(9.5, QFont.Medium))
-        rd.setStyleSheet('color: #78716C;')
-        rd.setWordWrap(True)
-        r_lay.addWidget(rd)
-
-        r_btn_row = QHBoxLayout()
-        r_btn_row.addStretch()
-        reset_btn = AnimatedPrimaryButton(tr('恢复出厂设置'), variant='danger', radius=10)
-        reset_btn.setFont(ui_font(10.0, QFont.Bold))
-        reset_btn.setFixedHeight(40)
-        reset_btn.clicked.connect(self._on_factory_reset)
-        r_btn_row.addWidget(reset_btn)
-        r_lay.addLayout(r_btn_row)
-        c.addWidget(reset_card)
-
-        # 调试信息
-        dbg_card = self._make_card()
-        d_lay = QVBoxLayout(dbg_card)
-        d_lay.setContentsMargins(18, 16, 18, 16)
-        d_lay.setSpacing(8)
-
-        dt = QLabel(tr('调试信息'))
-        dt.setFont(ui_font(11.0, QFont.Bold))
-        dt.setStyleSheet('color: #0F172A;')
-        d_lay.addWidget(dt)
-
-        from foxo import __version__
-        from foxo.dxgi_capture import is_available as dxgi_ok
-        from foxo.translate_cache import stats as cache_stats
-        info_lines = [
-            f'版本: Foxo v{__version__}',
-            f'DXGI 可用: {"是" if dxgi_ok() else "否"}',
-            f'WinRT 原生 OCR 可用: {"是 (" + ", ".join(_winrt_langs()) + ")" if _WINRT_OCR_AVAILABLE else "否"}',
-            f'当前翻译源: {config.get("translation_source", "unknown")}',
-            f'OCR 引擎: {config.get("ocr_engine", "auto")}',
-            f'截图引擎: {config.get("capture_engine", "unknown")}',
-            f'界面语言: {config.get("language", "zh")}',
-        ]
-        try:
-            cs = cache_stats()
-            size_text = cs.get('size_text', f'{cs["size_kb"]} KB')
-            info_lines.append(f'翻译缓存: {cs["entries"]} 条 / {size_text}')
-        except Exception:
-            info_lines.append('翻译缓存: 不可用')
-        for line in info_lines:
-            il = QLabel(line)
-            il.setFont(mono_font(9.2, QFont.Medium))
-            il.setStyleSheet('color: #44403C;')
-            d_lay.addWidget(il)
-        c.addWidget(dbg_card)
-
-        c.addStretch()
+    # ============== 恢复默认设置 ==============
 
     def _on_factory_reset(self):
-        """恢复出厂设置：清空配置 + 清缓存，不重启
-
-        与「初始化」按钮的区别：
-          - 初始化：弹出引导对话框，用户可以选择语言与默认翻译源后再应用
-          - 恢复出厂：直接全部清空到默认值，不重启，当前面板立即刷新
-        """
         from PySide6.QtWidgets import QMessageBox
 
         # 1. 二次确认
@@ -4237,16 +2917,18 @@ class _WindowPickerDialog(QDialog):
 # ============================================================
 
 class SettingsWindow(QWidget):
+    update_hint = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.overlay = TranslationOverlay()
         self.running = False
-        self._closing = False
         self.worker = None
         self._retiring_workers = set()
         self._last_error_toast = ('', 0.0)
         self._drag_pos = None
         self.target_hwnd = None
+        self.target_pid = None
         self.region = None
         self.region_selector = None
         self.mode = 'fullscreen'
@@ -4257,10 +2939,6 @@ class SettingsWindow(QWidget):
         self.init_tray()
         self._init_global_hotkeys()
         QTimer.singleShot(100, self._preload_ocr)
-        self._auto_update_timer = QTimer(self)
-        self._auto_update_timer.setSingleShot(True)
-        self._auto_update_timer.timeout.connect(self._maybe_auto_check_update)
-        self._auto_update_timer.start(3000)
 
     def _init_global_hotkeys(self):
         from PySide6.QtWidgets import QApplication
@@ -4295,18 +2973,15 @@ class SettingsWindow(QWidget):
             import threading
             def _warmup():
                 try:
-                    from foxo.worker import _should_use_winrt, _get_ocr, _ocr_kwargs
-                    src_lang = config.get('src_lang', 'ja')
-                    if _should_use_winrt(src_lang):
-                        # WinRT 原生 OCR 无需重型 ONNX 预热
+                    from foxo.worker import _run_ocr_on_image
+                    if not get_v5_rec_path():
                         return
                     import numpy as np
-                    ocr = _get_ocr()
                     np.random.seed(42)
                     dummy = np.random.randint(0, 200, (640, 1152, 3), dtype=np.uint8)
-                    ocr(dummy, use_cls=False, **_ocr_kwargs())
+                    _run_ocr_on_image(dummy, 'ja', 'window')
                 except Exception as e:
-                    print(f'[预热] OCR 预热完成: {e}')
+                    print(f'[预热] OCR 预热失败: {e}')
             threading.Thread(target=_warmup, daemon=True).start()
         except Exception:
             pass
@@ -4320,9 +2995,7 @@ class SettingsWindow(QWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent, False)
         self.setAttribute(Qt.WA_PaintOnScreen, False)
         self._first_show_animated = False
-        self._last_latency_model = ''
-        self._last_ttft_ms = None
-        self._main_size = (568, 672)
+        self._main_size = (568, 584)
         self._settings_size = (840, 732)
         self.setMinimumSize(568, 664)
         self.resize(*self._main_size)
@@ -4398,13 +3071,18 @@ class SettingsWindow(QWidget):
         app_name.setStyleSheet('color: #0F172A; letter-spacing: 0.5px;')
         title_col.addWidget(app_name)
 
-        tagline = QLabel('日语游戏实时原地翻译（日 → 中）')
+        tagline = QLabel(tr('日语 → 简体中文'))
         tagline.setFont(ui_font(10.0, QFont.Medium))
         tagline.setStyleSheet('color: #78716C;')
         title_col.addWidget(tagline)
         header.addLayout(title_col)
 
         header.addStretch()
+
+        self.updates_button = QPushButton(tr('检查更新'))
+        self.updates_button.clicked.connect(self._open_updates)
+        self.update_hint.connect(self.updates_button.setText)
+        header.addWidget(self.updates_button)
 
         # 顶部极简功能按钮组：设置（悬停旋齿） / 最小化到托盘 / 关闭
         btn_row = QHBoxLayout()
@@ -4428,7 +3106,7 @@ class SettingsWindow(QWidget):
         deco.setStyleSheet('background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 transparent, stop:0.15 #EAE6E1, stop:0.85 #EAE6E1, stop:1 transparent);')
         cl.addWidget(deco)
 
-        # ========== 副标题 ==========
+        # ========== 翻译模式 ==========
         sub_row = QHBoxLayout()
         sub_row.setSpacing(6)
         sub = QLabel(tr('选择翻译模式'))
@@ -4436,46 +3114,8 @@ class SettingsWindow(QWidget):
         sub.setStyleSheet('color: #0F172A;')
         sub_row.addWidget(sub)
 
-        sub_hint = QLabel(tr('· 支持全屏 / 窗口 / 选区'))
-        sub_hint.setFont(ui_font(9.5, QFont.Medium))
-        sub_hint.setStyleSheet('color: #78716C;')
-        sub_row.addWidget(sub_hint)
         sub_row.addStretch()
         cl.addLayout(sub_row)
-
-        # ========== 固定翻译方向条（专注日语 → 简体中文） ==========
-        lang_bar = QFrame()
-        lang_bar.setObjectName('langBar')
-        lang_bar.setStyleSheet('''
-            QFrame#langBar {
-                background: #F8F6F3;
-                border: 1px solid #EAE6E1;
-                border-radius: 10px;
-            }
-        ''')
-        lang_row = QHBoxLayout(lang_bar)
-        lang_row.setContentsMargins(14, 8, 14, 8)
-        lang_row.setSpacing(10)
-
-        lbl_ja = QLabel('日语  JA')
-        lbl_ja.setFont(ui_font(11.0, QFont.Bold))
-        lbl_ja.setStyleSheet('color: #0F172A; background: transparent;')
-
-        arrow = QLabel('→')
-        arrow.setFont(ui_font(12.0, QFont.Bold))
-        arrow.setStyleSheet('color: #DC7B45; background: transparent;')
-        arrow.setAlignment(Qt.AlignCenter)
-
-        lbl_zh = QLabel('简体中文  ZH')
-        lbl_zh.setFont(ui_font(11.0, QFont.Bold))
-        lbl_zh.setStyleSheet('color: #0F172A; background: transparent;')
-
-        lang_row.addStretch()
-        lang_row.addWidget(lbl_ja)
-        lang_row.addWidget(arrow)
-        lang_row.addWidget(lbl_zh)
-        lang_row.addStretch()
-        cl.addWidget(lang_bar)
 
         # ========== 模式卡片网格（双列垂直卡 + 通栏横向卡，疏密协调） ==========
         grid = QGridLayout()
@@ -4554,7 +3194,7 @@ class SettingsWindow(QWidget):
         self.btn_toggle.clicked.connect(self.toggle_translation)
         cl.addWidget(self.btn_toggle)
 
-        # ========== 状态条（内置 PulseStatusDot 呼吸灯 + 模型首字延迟） ==========
+        # ========== 状态条（运行状态与快捷键） ==========
         status_frame = QFrame()
         status_frame.setObjectName('statusBar')
         status_frame.setStyleSheet('''
@@ -4564,12 +3204,9 @@ class SettingsWindow(QWidget):
                 border: 1px solid #EAE6E1;
             }
         ''')
-        sf_vbox = QVBoxLayout(status_frame)
-        sf_vbox.setContentsMargins(12, 7, 14, 7)
-        sf_vbox.setSpacing(5)
 
-        sf_lay = QHBoxLayout()
-        sf_lay.setContentsMargins(0, 0, 0, 0)
+        sf_lay = QHBoxLayout(status_frame)
+        sf_lay.setContentsMargins(12, 7, 14, 7)
         sf_lay.setSpacing(6)
 
         self.status_dot = PulseStatusDot()
@@ -4586,40 +3223,13 @@ class SettingsWindow(QWidget):
         sf_hint.setStyleSheet('color: #78716C; background: transparent;')
         sf_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         sf_lay.addWidget(sf_hint, 0)
-        sf_vbox.addLayout(sf_lay)
-
-        sf_sep = QFrame()
-        sf_sep.setFixedHeight(1)
-        sf_sep.setStyleSheet('background: #EFECE7; border: none;')
-        sf_vbox.addWidget(sf_sep)
-
-        sf_model_lay = QHBoxLayout()
-        sf_model_lay.setContentsMargins(0, 0, 0, 0)
-        sf_model_lay.setSpacing(8)
-
-        self.model_info_label = QLabel('')
-        self.model_info_label.setFont(ui_font(9.2, QFont.Medium))
-        self.model_info_label.setStyleSheet('color: #78716C; background: transparent;')
-        self.model_info_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        sf_model_lay.addWidget(self.model_info_label, 1)
-
-        self.ttft_label = QLabel(tr('首字延迟 --'))
-        self.ttft_label.setFont(ui_font(9.2, QFont.Bold))
-        self.ttft_label.setStyleSheet('color: #78716C; background: transparent;')
-        self.ttft_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        sf_model_lay.addWidget(self.ttft_label, 0)
-        sf_vbox.addLayout(sf_model_lay)
 
         cl.addWidget(status_frame)
 
         # ========== 设置面板（叠加层，严丝合缝贴合容器内框保留外投影） ==========
         self.settings_panel = SettingsPanel(container, on_back=self._hide_settings, logo_icon=self.logo_icon_tight)
-        self.settings_panel.ai_latency.connect(self.on_ai_latency)
-        self.settings_panel.update_install_requested.connect(self._on_apply_update_and_quit)
-        self.settings_panel.update_available_noticed.connect(self._on_background_update_noticed)
         self.settings_panel.setGeometry(self._panel_rect_for_size(self.width(), self.height()))
         self.settings_panel.hide()
-        self._refresh_model_latency_bar()
 
     def _panel_rect_for_size(self, w, h):
         sm = _RoundedShadowFrame.SHADOW_MARGIN
@@ -4738,7 +3348,6 @@ class SettingsWindow(QWidget):
         def _done():
             self.settings_panel.setGraphicsEffect(None)
             self.settings_panel.hide()
-            self._refresh_model_latency_bar()
 
         group.finished.connect(_done)
         self._setting_anim = group
@@ -4792,7 +3401,7 @@ class SettingsWindow(QWidget):
             if not self.region:
                 self.pick_region()
         # 应用窗口翻译：未选过时立即弹出
-        elif mode_key == 'window' and not self.target_hwnd:
+        elif mode_key == 'window' and not self._has_bound_window():
             self.pick_window()
 
     def pick_region(self):
@@ -4808,9 +3417,12 @@ class SettingsWindow(QWidget):
         self.raise_()
         self.status_label.setText(tr('已选区域: {w}×{h}  点击「开始翻译」', w=w, h=h))
 
+    def _has_bound_window(self):
+        return bool(self.target_pid and get_window_process_id(self.target_hwnd) == self.target_pid)
+
     def pick_window(self):
         from PySide6.QtWidgets import QListWidget, QListWidgetItem
-        windows = enum_visible_windows()
+        windows = [(hwnd, title, get_window_process_id(hwnd)) for hwnd, title in enum_visible_windows()]
         if not windows:
             _show_message_box(self, QMessageBox.Information, tr('提示'), tr('未找到可用窗口'))
             return
@@ -4857,10 +3469,10 @@ class SettingsWindow(QWidget):
         def _populate(keyword=''):
             lst.clear()
             kw = keyword.strip().lower()
-            for hwnd, title in windows:
+            for hwnd, title, pid in windows:
                 if not kw or kw in title.lower():
                     item = QListWidgetItem(title)
-                    item.setData(Qt.UserRole, hwnd)
+                    item.setData(Qt.UserRole, (hwnd, pid))
                     lst.addItem(item)
             if lst.count() > 0:
                 lst.setCurrentRow(0)
@@ -4891,7 +3503,11 @@ class SettingsWindow(QWidget):
         if dlg.exec() == QDialog.Accepted:
             cur = lst.currentItem()
             if cur is not None:
-                self.target_hwnd = cur.data(Qt.UserRole)
+                self.target_hwnd, self.target_pid = cur.data(Qt.UserRole)
+                if not self._has_bound_window():
+                    self.target_hwnd = self.target_pid = None
+                    self.status_label.setText(tr('目标窗口已关闭，请重新选择窗口'))
+                    return
                 self.status_label.setText(tr('已绑定: {title}', title=cur.text()))
 
     def _is_in_drag_area(self, pos):
@@ -4974,6 +3590,35 @@ class SettingsWindow(QWidget):
                 self.stop_translation()
         super().keyPressEvent(event)
 
+    def check_updates_on_start(self):
+        if not config.get('check_updates_on_start', True):
+            return
+        from pathlib import Path
+        from foxo.config import APP_DIR
+        from foxo.updates import check
+        kinds = [k for k in ('client', 'glossary') if config.get('update_catalog_url')
+                 or (config.get(k + '_mirror') or {}).get('rid')]
+        if not kinds:
+            return
+        def check_versions():
+            for kind in kinds:
+                try:
+                    if check(Path(APP_DIR), kind, config):
+                        self.update_hint.emit(tr('有可用更新'))
+                        return
+                except Exception:
+                    continue
+        threading.Thread(target=check_versions, daemon=True).start()
+
+    def _open_updates(self):
+        from pathlib import Path
+        from foxo.config import APP_DIR
+        from foxo.ui.update_window import UpdateWindow
+        dialog = UpdateWindow(Path(APP_DIR), config, self)
+        dialog.exec()
+        if dialog.restart:
+            self.close()
+
     def init_tray(self):
         self.tray = QSystemTrayIcon(self.logo_icon, self)
         self.tray.setToolTip(tr('Foxo - 实时游戏原地翻译'))
@@ -5042,12 +3687,31 @@ class SettingsWindow(QWidget):
         self.overlay.set_user_hidden(new_hidden)
         if not new_hidden:
             # 恢复显示后立刻刷新一次当前画面
-            self.force_refresh_translation()
+            self.force_refresh_translation(allow_cloud=False)
 
-    def force_refresh_translation(self):
+    def force_refresh_translation(self, *, allow_cloud=True):
         """F8 立即强制刷新当前画面翻译（运行中抢占打断旧任务）"""
         if not self.running:
             return
+        cloud_key = None
+        if allow_cloud and config.get('cloud_ocr_on_refresh', False):
+            if self.worker and self.worker.isRunning() and self.worker.cloud_ocr_key:
+                return
+            if config.get('cloud_ocr_provider') == 'baidu':
+                token = self.settings_panel.baidu_relay_token or os.environ.get('FOXO_BAIDU_RELAY_TOKEN', '').strip()
+                if not token:
+                    self.on_error(tr('请填写百度云中转访问令牌'))
+                    return
+                try:
+                    cloud_key = BaiduRelay(os.environ.get('FOXO_BAIDU_RELAY_URL', '').strip(), token)
+                except ValueError as exc:
+                    self.on_error(str(exc))
+                    return
+            else:
+                cloud_key = self.settings_panel.cloud_ocr_key or os.environ.get('GOOGLE_VISION_API_KEY', '').strip()
+                if not cloud_key:
+                    self.on_error(tr('请在性能设置中填写 Google Vision API Key'))
+                    return
         if self.overlay.is_user_hidden():
             self.overlay.set_user_hidden(False)
         self._last_frame_hash = None
@@ -5055,31 +3719,38 @@ class SettingsWindow(QWidget):
         self._last_dispatch_ts = 0.0
         if self.worker and self.worker.isRunning():
             self._abort_active_worker()
-        self.dispatch_worker(force_refresh=True)
+        self.dispatch_worker(force_refresh=True, cloud_ocr_key=cloud_key)
 
     def toggle_translation(self):
         config['src_lang'] = 'ja'
         config['dest_lang'] = 'zh-CN'
         config['translation_source'] = self.settings_panel.current_provider
         save_config(config)
-        self._refresh_model_latency_bar()
 
-        if self.mode == 'window' and not self.target_hwnd:
+        if self.running:
+            self.stop_translation()
+            return
+        if self.mode == 'window' and not self._has_bound_window():
+            self.target_hwnd = self.target_pid = None
+            self.status_label.setText(tr('请选择要翻译的窗口'))
             self.pick_window()
-            if not self.target_hwnd:
+            if not self._has_bound_window():
                 return
         if self.mode == 'region' and not self.region:
             self.pick_region()
             if not self.region:
                 return
 
-        if self.running:
-            self.stop_translation()
-        else:
-            self.start_translation()
+        self.start_translation()
 
     def start_translation(self):
-        if hasattr(self, 'settings_panel') and self.settings_panel.current_provider == 'ai':
+        if not get_v5_rec_path():
+            self.status_label.setText(model_unavailable_message(selected_v5_variant()))
+            if not self.isVisible():
+                self.restore_from_tray()
+            return
+        if (hasattr(self, 'settings_panel') and self.settings_panel.current_provider == 'ai'
+                and not config.get('glossary_miss_api', {}).get('enabled')):
             ai_cfg = config.get('ai') or {}
             warmup_ai_connection(ai_cfg.get('base_url', ''), ai_cfg.get('api_key', ''))
         self.running = True
@@ -5090,10 +3761,6 @@ class SettingsWindow(QWidget):
         if self.mode == 'fullscreen':
             self.overlay.set_fullscreen()
         self.hide()
-        self.tray.showMessage(
-            tr('Foxo'), tr('翻译已开始，设置窗口已隐藏\n右键托盘图标可恢复'),
-            QSystemTrayIcon.Information, 3000
-        )
         self._last_frame_hash = None
         self._pending_change_frames = 0  # 连续变化帧计数
         self._recheck_pending = False
@@ -5123,7 +3790,7 @@ class SettingsWindow(QWidget):
             return
         self.worker = None
         for sig in (
-            w.result_ready, w.batch_start, w.prune_stale, w.ai_latency,
+            w.result_ready, w.batch_start, w.prune_stale,
             w.batch_done, w.finished_status, w.finished_error,
             w.overlay_geometry, w.progress, w.recheck_needed,
         ):
@@ -5166,14 +3833,14 @@ class SettingsWindow(QWidget):
         except Exception:
             pass
 
-    def dispatch_worker(self, force_refresh=False, initial_frame=None):
+    def dispatch_worker(self, force_refresh=False, initial_frame=None, cloud_ocr_key=None):
         if self.worker and self.worker.isRunning():
             return
         self._recheck_pending = False
         provider = self.settings_panel.current_provider
         worker = TranslationWorker(
             'ja', 'zh-CN', mode=self.mode,
-            target_hwnd=self.target_hwnd,
+            target_hwnd=self.target_hwnd, target_pid=self.target_pid, cloud_ocr_key=cloud_ocr_key,
             region=self.region, provider=provider,
             force_refresh=force_refresh,
             initial_frame=initial_frame,
@@ -5182,7 +3849,6 @@ class SettingsWindow(QWidget):
         worker.result_ready.connect(self.on_result_ready)
         worker.batch_start.connect(self.on_batch_start)
         worker.prune_stale.connect(self.on_prune_stale)
-        worker.ai_latency.connect(self.on_ai_latency)
         worker.batch_done.connect(self.on_batch_done)
         worker.finished_status.connect(self.on_status)
         worker.finished_error.connect(self.on_error)
@@ -5239,6 +3905,11 @@ class SettingsWindow(QWidget):
     def check_and_dispatch(self):
         if not self.running:
             return
+        if self.mode == 'window' and not self._has_bound_window():
+            self.target_hwnd = self.target_pid = None
+            self.stop_translation()
+            self.status_label.setText(tr('目标窗口已关闭，请重新选择窗口'))
+            return
         if self.overlay.is_user_hidden():
             return
         if self.worker and self.worker.isRunning():
@@ -5248,8 +3919,8 @@ class SettingsWindow(QWidget):
         initial_frame = None
         is_subtitle_mode = self.mode in ('region', 'window')
 
-        if self.mode == 'window' and self.target_hwnd:
-            if not is_window_valid(self.target_hwnd):
+        if self.mode == 'window':
+            if not is_window_valid(self.target_hwnd, self.target_pid):
                 self.overlay.clear_labels()
                 reset_dedup_state()
                 return
@@ -5336,52 +4007,6 @@ class SettingsWindow(QWidget):
             pct = int(done * 100 / total)
             self.status_label.setText(tr('翻译进度 {done}/{total} ({pct}%)', done=done, total=total, pct=pct))
 
-    def _current_model_display(self):
-        provider = self.settings_panel.current_provider if hasattr(self, 'settings_panel') else config.get('translation_source', 'ai')
-        if provider == 'ai':
-            model = ((config.get('ai') or {}).get('model', '') or '').strip()
-            return model or 'AI', tr('模型 {name}', name=model or 'AI')
-        p_info = PROVIDERS.get(provider, {})
-        p_name = p_info.get('name', provider)
-        return provider, tr('翻译源 {name}', name=p_name)
-
-    def _refresh_model_latency_bar(self):
-        if not hasattr(self, 'model_info_label') or not hasattr(self, 'ttft_label'):
-            return
-        model_id, display_txt = self._current_model_display()
-        self.model_info_label.setText(display_txt)
-
-        if self._last_ttft_ms is None:
-            latest = get_last_ai_latency()
-            if latest.get('ttft_ms') is not None and latest.get('model') == model_id:
-                self._last_latency_model = model_id
-                self._last_ttft_ms = int(latest['ttft_ms'])
-
-        if self._last_latency_model != model_id or self._last_ttft_ms is None:
-            self._last_latency_model = model_id
-            self._last_ttft_ms = None
-            self.ttft_label.setText(tr('首字延迟 --'))
-            self.ttft_label.setStyleSheet('color: #78716C; background: transparent;')
-            return
-
-        ms = int(self._last_ttft_ms)
-        val_txt = f'{ms}ms' if ms < 1000 else f'{ms / 1000.0:.2f}s'
-        is_ai = (self.settings_panel.current_provider if hasattr(self, 'settings_panel') else config.get('translation_source', 'ai')) == 'ai'
-        lbl_text = tr('首字延迟 {val}', val=val_txt) if is_ai else tr('响应延迟 {val}', val=val_txt)
-        if ms < 1000:
-            color = '#059669'
-        elif ms <= 2500:
-            color = '#DC7B45'
-        else:
-            color = '#D94B4B'
-        self.ttft_label.setText(lbl_text)
-        self.ttft_label.setStyleSheet(f'color: {color}; background: transparent;')
-
-    def on_ai_latency(self, model, ttft_ms, total_ms=0):
-        self._last_latency_model = str(model or '')
-        self._last_ttft_ms = max(0, int(ttft_ms))
-        self._refresh_model_latency_bar()
-
     def on_status(self, msg):
         self.status_label.setText(msg)
 
@@ -5414,51 +4039,8 @@ class SettingsWindow(QWidget):
         self.raise_()
         animate_window_open(self, rise_px=10)
 
-    def _maybe_auto_check_update(self):
-        if getattr(self, '_closing', False):
-            return
-        if not config.get('auto_check_update', True):
-            return
-        if not get_github_repo():
-            return
-        if hasattr(self, 'settings_panel') and self.settings_panel is not None:
-            self.settings_panel.start_update_check(manual=False)
-
-    def _on_background_update_noticed(self, info):
-        if getattr(self, '_closing', False) or info is None or not getattr(info, 'has_update', False):
-            return
-        if not self.isVisible() and hasattr(self, 'tray') and self.tray is not None:
-            self.tray.showMessage(
-                tr('发现 Foxo 新版本 v{ver}', ver=info.latest_version),
-                tr('点击托盘图标打开主窗口，在设置「关于」页可查看更新公告并一键自动更新。'),
-                QSystemTrayIcon.Information,
-                5000,
-            )
-
-    def _on_apply_update_and_quit(self, bat_path):
-        from PySide6.QtWidgets import QApplication
-        try:
-            launch_update_script(bat_path)
-        except Exception as e:
-            _show_message_box(
-                self,
-                QMessageBox.Warning,
-                tr('自动更新失败'),
-                tr('下载或应用更新时出错：{err}', err=str(e)),
-                QMessageBox.Ok,
-                QMessageBox.Ok,
-            )
-            return
-        self.close()
-        app = QApplication.instance()
-        if app is not None:
-            app.quit()
-
     def closeEvent(self, event):
         from PySide6.QtWidgets import QApplication
-        self._closing = True
-        if hasattr(self, '_auto_update_timer') and self._auto_update_timer is not None:
-            self._auto_update_timer.stop()
         if hasattr(self, '_hotkey_mgr') and self._hotkey_mgr is not None:
             self._hotkey_mgr.unregister_all(QApplication.instance())
         self.stop_translation()

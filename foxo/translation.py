@@ -10,6 +10,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from concurrent.futures import ThreadPoolExecutor
 
+from urllib.parse import urlsplit
+
 from foxo.config import config, game_dict
 
 # ============================================================
@@ -327,14 +329,14 @@ def translate_baidu(text, src='en', dest='zh-CN', appid='', secret=''):
         'sign': sign,
     }
     try:
-        resp = _session.get(url, params=params, timeout=15)
+        resp = _session.get(url, params=params, timeout=15, allow_redirects=False)
         result = resp.json()
         if not result.get('error_code') or result.get('error_code') == '0':
             trans = result.get('trans_result', [])
             if trans:
                 return ''.join(item.get('dst', '') for item in trans)
     except Exception as e:
-        print(f'[translate_baidu] 失败: {e}')
+        print(f'[translate_baidu] 失败: {type(e).__name__}')
     return None
 
 
@@ -342,21 +344,22 @@ def translate_deepl(text, src='en', dest='zh-CN', api_key=''):
     """DeepL 翻译"""
     if not api_key:
         return None
-    url = 'https://api-free.deepl.com/v2/translate'
+    host = 'api-free.deepl.com' if api_key.endswith(':fx') else 'api.deepl.com'
+    url = f'https://{host}/v2/translate'
     params = {
         'text': text,
         'target_lang': DEEPL_LANG_MAP.get(dest, 'ZH'),
-        'auth_key': api_key,
     }
     if src != 'auto' and src in DEEPL_LANG_MAP:
         params['source_lang'] = DEEPL_LANG_MAP[src]
     try:
-        resp = _session.post(url, data=params, timeout=15)
+        resp = _session.post(url, data=params, headers={'Authorization': f'DeepL-Auth-Key {api_key}'},
+                             timeout=15, allow_redirects=False)
         result = resp.json()
         if 'translations' in result:
             return result['translations'][0]['text']
     except Exception as e:
-        print(f'[translate_deepl] 失败: {e}')
+        print(f'[translate_deepl] 失败: {type(e).__name__}')
     return None
 
 
@@ -382,21 +385,20 @@ def translate_mymemory(text, src='en', dest='zh-CN', email=None):
         params['de'] = email
 
     try:
-        resp = _session.get(url, params=params, timeout=10)
+        resp = _session.get(url, params=params, timeout=10, allow_redirects=False)
         result = resp.json()
         status = result.get('responseStatus', 200)
         if result.get('quotaFinished') or str(status) != '200':
-            details = result.get('responseDetails') or result.get('responseData', {}).get('translatedText', '')
-            print(f'[translate_mymemory] 限流或异常 (status={status}): {details}')
+            print('[translate_mymemory] 服务限流或请求失败')
             return None
         if 'responseData' in result and 'translatedText' in result['responseData']:
             translated = result['responseData']['translatedText']
             if isinstance(translated, str) and translated.upper().startswith('MYMEMORY WARNING:'):
-                print(f'[translate_mymemory] 额度已用尽: {translated}')
+                print('[translate_mymemory] 额度已用尽')
                 return None
             return translated
     except Exception as e:
-        print(f'[translate_mymemory] 失败: {e}')
+        print(f'[translate_mymemory] 失败: {type(e).__name__}')
     return None
 
 
@@ -431,14 +433,14 @@ def translate_youdao(text, src='en', dest='zh-CN', appid='', secret=''):
         'curtime': curtime,
     }
     try:
-        resp = _session.post(url, data=params, timeout=15)
+        resp = _session.post(url, data=params, timeout=15, allow_redirects=False)
         result = resp.json()
         if result.get('errorCode') == '0':
             return ''.join(result.get('translation', []))
         else:
-            print(f'[translate_youdao] 错误码: {result.get("errorCode")}')
+            print('[translate_youdao] 服务返回错误')
     except Exception as e:
-        print(f'[translate_youdao] 失败: {e}')
+        print(f'[translate_youdao] 失败: {type(e).__name__}')
     return None
 
 
@@ -455,13 +457,13 @@ def translate_google_free(text, src='en', dest='zh-CN'):
         'q': text,
     }
     try:
-        resp = _session.get(url, params=params, timeout=10,
+        resp = _session.get(url, params=params, timeout=10, allow_redirects=False,
                             headers={'User-Agent': 'Mozilla/5.0'})
         result = resp.json()
         if result and result[0]:
             return ''.join(seg[0] for seg in result[0] if seg[0])
     except Exception as e:
-        print(f'[translate_google_free] 失败: {e}')
+        print(f'[translate_google_free] 失败: {type(e).__name__}')
     return None
 
 
@@ -489,31 +491,19 @@ def fetch_ai_models(base_url, api_key='', timeout=10):
         headers['Authorization'] = f'Bearer {key}'
 
     try:
-        resp = _session.get(endpoint, headers=headers, timeout=timeout)
+        resp = _session.get(endpoint, headers=headers, allow_redirects=False, timeout=timeout)
     except Exception as e:
-        return [], f'网络请求失败: {e}'
+        return [], f'网络请求失败: {type(e).__name__}'
 
     if resp.status_code in (401, 403):
         return [], '认证失败，请检查 API Key 是否正确'
     if resp.status_code >= 400:
-        detail = ''
-        try:
-            err_data = resp.json()
-            if isinstance(err_data, dict):
-                err_obj = err_data.get('error')
-                if isinstance(err_obj, dict):
-                    detail = str(err_obj.get('message') or '').strip()
-                elif err_obj:
-                    detail = str(err_obj).strip()
-        except Exception:
-            pass
-        msg = f'HTTP {resp.status_code}' + (f': {detail}' if detail else '')
-        return [], msg
+        return [], f'HTTP {resp.status_code}'
 
     try:
         data = resp.json()
     except Exception as e:
-        return [], f'响应解析失败: {e}'
+        return [], f'响应解析失败: {type(e).__name__}'
 
     raw_items = []
     if isinstance(data, dict):
@@ -581,14 +571,14 @@ def translate_ai(text, src='ja', dest='zh-CN', api_key='', base_url='', model=''
     _apply_ai_speed_options(payload, url_norm, model)
 
     try:
-        resp = _session.post(endpoint, json=payload, headers=headers, timeout=15)
+        resp = _session.post(endpoint, json=payload, headers=headers, allow_redirects=False, timeout=15)
         result = resp.json()
         if 'choices' in result and result['choices']:
             return result['choices'][0]['message']['content'].strip()
         elif 'error' in result:
-            print(f'[translate_ai] API错误: {result["error"]}')
+            print('[translate_ai] 服务返回错误')
     except Exception as e:
-        print(f'[translate_ai] 失败: {e}')
+        print(f'[translate_ai] 失败: {type(e).__name__}')
     return None
 
 
@@ -826,9 +816,7 @@ def _parse_sse_stream(resp, t0, on_pair=None, cancel_event=None,
         if not isinstance(ev, dict):
             continue
         if 'error' in ev and ev['error']:
-            err_obj = ev['error']
-            detail = err_obj.get('message') if isinstance(err_obj, dict) else str(err_obj)
-            api_err = f'API 错误: {str(detail)[:140]}'
+            api_err = '翻译服务返回错误'
             break
         usage = ev.get('usage')
         if isinstance(usage, dict):
@@ -888,8 +876,7 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
         return {}, '未配置 AI 模型'
 
     url_norm = (base_url or 'https://api.openai.com/v1').rstrip('/')
-    is_local = 'localhost' in url_norm or '127.0.0.1' in url_norm
-    if not api_key and not is_local:
+    if not api_key and urlsplit(url_norm).hostname not in ('localhost', '127.0.0.1', '::1'):
         return {}, '未配置 AI API Key'
 
     endpoint = url_norm if url_norm.endswith('/chat/completions') else url_norm + '/chat/completions'
@@ -948,7 +935,7 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
         if cancel_event is not None and cancel_event.is_set():
             return {}, ''
         t0 = time.perf_counter()
-        resp = _session.post(endpoint, json=payload, headers=headers, timeout=(5, 20), stream=True)
+        resp = _session.post(endpoint, json=payload, headers=headers, allow_redirects=False, timeout=(5, 20), stream=True)
         if cancel_event is not None and cancel_event.is_set():
             return {}, ''
         if resp.status_code == 429:
@@ -965,7 +952,7 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
             if cancel_event is not None and cancel_event.is_set():
                 return {}, ''
             t0 = time.perf_counter()
-            resp = _session.post(endpoint, json=payload, headers=headers, timeout=(5, 20), stream=True)
+            resp = _session.post(endpoint, json=payload, headers=headers, allow_redirects=False, timeout=(5, 20), stream=True)
             if cancel_event is not None and cancel_event.is_set():
                 return {}, ''
         if resp.status_code == 400 and 'stream_options' in payload:
@@ -981,7 +968,7 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
                 payload = dict(payload)
                 payload.pop('stream_options', None)
                 t0 = time.perf_counter()
-                resp = _session.post(endpoint, json=payload, headers=headers, timeout=(5, 20), stream=True)
+                resp = _session.post(endpoint, json=payload, headers=headers, allow_redirects=False, timeout=(5, 20), stream=True)
                 if cancel_event is not None and cancel_event.is_set():
                     return {}, ''
         if resp.status_code == 400 and payload.get('stream'):
@@ -997,12 +984,12 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
                 fallback_payload.pop('stream', None)
                 fallback_payload.pop('stream_options', None)
                 t0 = time.perf_counter()
-                resp = _session.post(endpoint, json=fallback_payload, headers=headers, timeout=(5, 20))
+                resp = _session.post(endpoint, json=fallback_payload, headers=headers, allow_redirects=False, timeout=(5, 20))
                 if cancel_event is not None and cancel_event.is_set():
                     return {}, ''
 
         if resp.status_code >= 400:
-            err_msg = _extract_http_error(resp)
+            err_msg = f'HTTP {resp.status_code}'
             print(f'[translate_ai_chunk] {err_msg}')
             return {}, err_msg
 
@@ -1088,16 +1075,14 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
                 })
             return out, ''
         if 'error' in data:
-            err_obj = data['error']
-            detail = err_obj.get('message') if isinstance(err_obj, dict) else str(err_obj)
-            err_msg = f'API 错误: {str(detail)[:140]}'
+            err_msg = '翻译服务返回错误'
             print(f'[translate_ai_chunk] {err_msg}')
             return {}, err_msg
         return {}, 'AI 返回为空'
     except Exception as e:
         if cancel_event is not None and cancel_event.is_set():
             return {}, ''
-        err_msg = str(e)[:160]
+        err_msg = f'翻译请求失败 ({type(e).__name__})'
         print(f'[translate_ai_chunk] 分片失败: {err_msg}')
         return {}, err_msg
     finally:
@@ -1145,7 +1130,7 @@ def translate_ai_batch(texts, src='ja', dest='zh-CN', api_key='', base_url='', m
             for orig_idx, val in chunk_map.items():
                 result[orig_idx] = val
         except Exception as e:
-            print(f'[translate_ai_batch] 并发批次失败: {e}')
+            print(f'[translate_ai_batch] 并发批次失败: {type(e).__name__}')
 
     return result
 
@@ -1353,7 +1338,8 @@ def translate_one(text, src='ja', dest='zh-CN', provider=None):
         keys = list(_translate_cache.keys())
         for k in keys[:len(keys) // 2]:
             del _translate_cache[k]
-    _translate_cache[key] = final
+    if final and final != text:
+        _translate_cache[key] = final
     return final
 
 

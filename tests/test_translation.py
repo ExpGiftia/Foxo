@@ -140,14 +140,14 @@ class TestGlossaryAndAIBatch(unittest.TestCase):
 
         mock_resp = MagicMock()
         mock_resp.status_code = 401
-        mock_resp.json.return_value = {'error': {'message': 'Invalid API key'}}
+        mock_resp.json.return_value = {'error': {'message': 'request-contained-private-value'}}
         with patch('foxo.translation._session.post', return_value=mock_resp):
             out, err = translate_ai_chunk(
                 chunks[1], 'sys', api_key='bad', base_url='https://openrouter.ai/api/v1', model='m'
             )
             self.assertEqual(out, {})
             self.assertIn('HTTP 401', err)
-            self.assertIn('Invalid API key', err)
+            self.assertNotIn('request-contained-private-value', err)
 
         ok_resp = MagicMock()
         ok_resp.status_code = 200
@@ -418,7 +418,7 @@ class TestFetchAiModelsAndPresets(unittest.TestCase):
         mock_resp.json.return_value = {'error': {'message': 'invalid endpoint'}}
         models2, err2 = fetch_ai_models('https://api.x.ai/v1', api_key='bad-key')
         self.assertEqual(models2, [])
-        self.assertIn('invalid endpoint', err2)
+        self.assertEqual(err2, 'HTTP 400')
 
 
 class TestTokenSpeedMetrics(unittest.TestCase):
