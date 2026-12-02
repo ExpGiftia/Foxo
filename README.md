@@ -13,7 +13,7 @@
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-DirectML%20GPU%20%C2%B7%20PP--OCRv4%20%2F%20WinRT-57534E?style=flat-square&labelColor=292524" alt="DirectML GPU PP-OCRv4 and WinRT OCR">
 <img src="https://img.shields.io/badge/Version-v0.1.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.1.0">
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
+<a href="#韩服适配代码许可">韩服适配代码许可</a>
 
 </div>
 
@@ -265,7 +265,13 @@ pyinstaller foxo.spec --clean --noconfirm
 
 - **上游致谢**：基于开源项目 [Tangruwo/shiyi-overlay-trans (时译 v3.0)](https://github.com/Tangruwo/shiyi-overlay-trans) 二次开发与深度重构，感谢原作者的架构基础。
 - **作者**：[今天也困得想睡觉](https://space.bilibili.com/284856636)（Bilibili 主页）
-- **开源协议**：本项目采用 [MIT License](LICENSE) 开源。
+### 韩服适配代码许可
+
+上游 Foxo 和时译的代码继续适用 [MIT 许可证](LICENSE)。第三方依赖遵循各自的许可。
+
+自本声明所在提交起，ExpGiftia 在本分支发布的、其有权许可的韩服适配原创代码（含测试代码）按 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) 提供。对于同时包含上游代码的文件，该条款仅适用于 ExpGiftia 的原创增量。可以在许可允许的范围内使用、修改和分发；超出该范围的商业用途须另行取得 ExpGiftia 授权。分发时请附上许可全文或官方链接，并保留相应通知。
+
+已按 MIT 发布的版本（包括 `v0.1.0-ko-test.1` 的源码及附件）继续适用当时的许可。
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">

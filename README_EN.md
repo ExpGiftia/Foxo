@@ -13,7 +13,7 @@
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-DirectML%20GPU%20%C2%B7%20PP--OCRv4%20%2F%20WinRT-57534E?style=flat-square&labelColor=292524" alt="DirectML GPU PP-OCRv4 and WinRT OCR">
 <img src="https://img.shields.io/badge/Version-v0.1.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.1.0">
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
+<a href="#korean-adaptation-code-license">Korean adaptation code license</a>
 
 </div>
 
@@ -265,7 +265,13 @@ pyinstaller foxo.spec --clean --noconfirm
 
 - **Upstream**: Built upon [Tangruwo/shiyi-overlay-trans (ShiYi v3.0)](https://github.com/Tangruwo/shiyi-overlay-trans) (MIT License).
 - **Author**: [今天也困得想睡觉](https://space.bilibili.com/284856636) (Bilibili)
-- **License**: Licensed under the [MIT License](LICENSE).
+### Korean adaptation code license
+
+Upstream Foxo and ShiYi code remains available under the [MIT License](LICENSE). Third-party dependencies retain their own licenses.
+
+Starting with the commit introducing this notice, ExpGiftia offers its original Korean adaptation code on this branch, including test code, under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) to the extent it holds the licensing rights. In files containing upstream code, these terms cover only ExpGiftia’s original contributions. Use, modification and redistribution are permitted for the purposes specified in the license. Commercial use outside those permissions requires separate authorization from ExpGiftia. When redistributing, include the license text or its official URL and retain applicable notices.
+
+Previously published MIT versions, including the source and binary for `v0.1.0-ko-test.1`, retain their original licensing terms.
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
