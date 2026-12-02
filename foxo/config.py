@@ -58,7 +58,7 @@ AI_PRESETS = [
 # ============================================================
 
 DEFAULT_CONFIG = {
-    'glossary_resource_url': 'https://github.com/ExpGiftia/Foxo/releases/download/v0.2.1/Foxo-ja-zh-CN-v2.zip',
+    'glossary_resource_url': 'https://github.com/ExpGiftia/Foxo/releases/download/v0.3.0/Foxo-ja-zh-CN-v2.zip',
     'glossary_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
     'client_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
     'update_catalog_url': 'https://github.com/ExpGiftia/Foxo/releases/latest/download/releases.json',

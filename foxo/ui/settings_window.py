@@ -673,8 +673,9 @@ class _OcrModelDownloadThread(QThread):
 
 class SettingsPanel(QFrame):
 
-    def __init__(self, parent=None, on_back=None, logo_icon=None):
+    def __init__(self, parent=None, on_back=None, logo_icon=None, global_shortcuts=None):
         super().__init__(parent)
+        self.global_shortcuts = global_shortcuts or {}
         self._on_back_callback = on_back
         self._logo_icon = logo_icon
         self.cloud_ocr_key = ''
@@ -2003,7 +2004,7 @@ class SettingsPanel(QFrame):
         target_layout.addLayout(cap_row)
 
         self._add_ocr_gpu_model_bar(target_layout)
-        cloud_check = QCheckBox(tr('F8 在线复核：上传当前捕获范围至所选服务'))
+        cloud_check = QCheckBox(tr('手动在线复核：上传当前捕获范围至所选服务'))
         enabled = bool(config.get('cloud_ocr_on_refresh', False))
         cloud_check.setChecked(enabled)
         target_layout.addWidget(cloud_check)
@@ -2774,14 +2775,15 @@ class SettingsPanel(QFrame):
         ]:
             r = QHBoxLayout()
             r.setSpacing(10)
-            k_lbl = QLabel(sc)
+            k_lbl = QLabel(self.global_shortcuts.get(sc, sc) or tr('热键不可用'))
             k_lbl.setFont(mono_font(9.5, QFont.Bold))
             k_lbl.setAlignment(Qt.AlignCenter)
             k_lbl.setStyleSheet('''
                 color: #B55E31; background: #FDF5EE; border: 1px solid #F5D8C0;
                 padding: 2px 8px; border-radius: 6px;
             ''')
-            k_lbl.setFixedSize(50, 26)
+            k_lbl.setMinimumWidth(50)
+            k_lbl.setFixedHeight(26)
             d_lbl = QLabel(desc)
             d_lbl.setFont(ui_font(10.0, QFont.Medium))
             d_lbl.setStyleSheet('color: #78716C;')
@@ -2935,9 +2937,9 @@ class SettingsWindow(QWidget):
         self.logo_icon = load_logo_icon(256)
         self.logo_icon_tight = load_logo_icon_tight(64)
         self.setWindowIcon(self.logo_icon)
+        self._init_global_hotkeys()
         self.initUI()
         self.init_tray()
-        self._init_global_hotkeys()
         QTimer.singleShot(100, self._preload_ocr)
 
     def _init_global_hotkeys(self):
@@ -3218,7 +3220,9 @@ class SettingsWindow(QWidget):
         self.status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         sf_lay.addWidget(self.status_label, 1)
 
-        sf_hint = QLabel('F6 开关 · F7 隐身 · F8 刷新')
+        shortcuts = self._hotkey_mgr.shortcuts
+        sf_hint = QLabel(' · '.join(shortcuts.get(key) or '—' for key in ('F6', 'F7', 'F8')))
+        sf_hint.setToolTip(tr('开始/停止翻译 · 显示/隐藏覆盖层 · 强制刷新画面'))
         sf_hint.setFont(ui_font(9.2, QFont.Medium))
         sf_hint.setStyleSheet('color: #78716C; background: transparent;')
         sf_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -3227,7 +3231,10 @@ class SettingsWindow(QWidget):
         cl.addWidget(status_frame)
 
         # ========== 设置面板（叠加层，严丝合缝贴合容器内框保留外投影） ==========
-        self.settings_panel = SettingsPanel(container, on_back=self._hide_settings, logo_icon=self.logo_icon_tight)
+        self.settings_panel = SettingsPanel(
+            container, on_back=self._hide_settings, logo_icon=self.logo_icon_tight,
+            global_shortcuts=self._hotkey_mgr.shortcuts,
+        )
         self.settings_panel.setGeometry(self._panel_rect_for_size(self.width(), self.height()))
         self.settings_panel.hide()
 
@@ -3581,9 +3588,7 @@ class SettingsWindow(QWidget):
             self.settings_panel.setGeometry(self._panel_rect_for_size(self.width(), self.height()))
 
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key_F6:
-            self.toggle_translation()
-        elif event.key() == Qt.Key_Escape:
+        if event.key() == Qt.Key_Escape:
             if self.settings_panel.isVisible():
                 self._hide_settings()
             elif self.running:
@@ -3627,13 +3632,13 @@ class SettingsWindow(QWidget):
             'window', tr('显示主窗口'), self.restore_from_tray, tone='normal',
         )
         self._tray_act_toggle = menu.add_item(
-            'play', tr('开始翻译'), self.toggle_translation, shortcut='F6', tone='accent',
+            'play', tr('开始翻译'), self.toggle_translation, shortcut=self._hotkey_mgr.shortcuts.get('F6', ''), tone='accent',
         )
         self._tray_act_overlay = menu.add_item(
-            'eye_off', tr('隐藏覆盖层'), self.toggle_overlay_visibility, shortcut='F7', tone='normal',
+            'eye_off', tr('隐藏覆盖层'), self.toggle_overlay_visibility, shortcut=self._hotkey_mgr.shortcuts.get('F7', ''), tone='normal',
         )
         self._tray_act_refresh = menu.add_item(
-            'refresh', tr('强制刷新画面'), self.force_refresh_translation, shortcut='F8', tone='normal',
+            'refresh', tr('强制刷新画面'), self.force_refresh_translation, shortcut=self._hotkey_mgr.shortcuts.get('F8', ''), tone='normal',
         )
         menu.add_divider()
         self._tray_act_quit = menu.add_item(

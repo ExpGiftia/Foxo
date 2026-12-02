@@ -12,12 +12,12 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Version-v0.2.1-B55E31?style=flat-square&labelColor=292524" alt="Version v0.2.1">
+<img src="https://img.shields.io/badge/Version-v0.3.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.3.0">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
 
 </div>
 
-**Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. For offline glossary setup, place the glossary ZIP beside the executable before starting. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
+**Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. Both Japanese UI models and the installed glossary are included for offline use on first launch. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 > **Anti-cheat safe, zero-injection real-time in-place OCR overlay translator for PC games (Windows).**
 >
@@ -112,11 +112,11 @@ python -m foxo
 ### Portable Single-File Executable (`Foxo.exe`)
 
 - Building with `pyinstaller foxo.spec --clean --noconfirm` produces a standalone `dist/Foxo.exe`.
-- The portable build uses a separate glossary pack and stores its settings and translation cache beside the client.
+- The portable ZIP includes the installed glossary. A standalone executable can fetch or import the same glossary ZIP. Settings and cache are stored beside the client.
 
 ### Japanese menu OCR
 
-The portable ZIP includes the **PP-OCRv6 medium Japanese UI** recognizer. Under **Settings → Performance**, select the specialized **PP-OCRv5 server Japanese UI** for comparison, **PP-OCRv6 small** for CPU-only use, or the original v5 mobile/server. Existing model selections carry over from v0.2.0. Foxo downloads missing weights on request, verifies their SHA-256 and stores them in `models/ocr/`. The specialized model archives are verified before extraction. [Japanese UI model packages](https://github.com/ExpGiftia/Foxo/releases/tag/ocr-ja-ui-v1)
+The portable ZIP includes both **PP-OCRv6 medium Japanese UI** (default) and **PP-OCRv5 server Japanese UI** for offline recognition. Under **Settings → Performance**, select the specialized **PP-OCRv5 server Japanese UI** for comparison, **PP-OCRv6 small** for CPU-only use, or the original v5 mobile/server. Existing model selections carry over from v0.2.0. Foxo downloads missing weights on request, verifies their SHA-256 and stores them in `models/ocr/`. The specialized model archives are verified before extraction. [Japanese UI model packages](https://github.com/ExpGiftia/Foxo/releases/tag/ocr-ja-ui-v1)
 
 Local OCR works on CPU or supported DirectML adapters. The default translation provider, MyMemory, receives recognized text for glossary misses. Online OCR is off by default. If enabled, F8 or a manual tray refresh sends a screenshot of the captured area, including overlapping windows, to Google Vision or your configured Baidu relay. These credentials stay in memory for the session. [Baidu relay setup](deploy/baidu_ocr/README.md)
 
@@ -147,7 +147,13 @@ Choose **检查更新** (Check for updates) in the main window and select the ex
 
 Configure the officially assigned MirrorChyan details separately in `client_mirror` and `glossary_mirror`. Executable updates use the full `Foxo.exe`, exit the running client, replace it, and restart. The previous executable is kept at `.foxo-client-update/previous.exe`. Settings, models and dictionaries are preserved. Glossary updates accept full or incremental ZIPs including removals. The installer checks SHA-256 and validates the JSON, backs up files it replaces (including edits) to `data/.foxo-updates/previous.zip`, and recovers interrupted transactions on startup. Restart to use an updated glossary.
 
-To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.2.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
+To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.3.0 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
+
+To prepare the offline models and glossary for a portable release, run the following command.
+
+```sh
+python -m tools.stage_portable_resources PUBLIC_GLOSSARY.zip MODEL_ARCHIVES NEW_BUNDLE
+```
 
 ### Local glossary and backup translation
 
@@ -157,7 +163,7 @@ To translate new labels after a game update, enable **Use a backup API for gloss
 
 ## Global Hotkeys
 
-Works system-wide while your game stays in focus:
+Foxo registers each key separately. If a key is occupied, it tries Ctrl+Alt with the same function key. The status bar, settings and tray show the active shortcuts. On-screen controls remain available if both combinations are occupied.
 
 | Key | Action | Behavior |
 | :--- | :--- | :--- |
@@ -199,7 +205,7 @@ To make skill upgrades, stat changes, and common UI labels instant and immune to
 2. **Numeric Parameter Templates (`{0}`)**: Extracts numbers and percentages into placeholders automatically so upgraded skills/items match and refill live values.
 3. **2-Gram Fuzzy Matching**: Inverted 2-gram index tolerates 1-2 OCR character errors on long descriptions.
 
-The portable build installs the JP glossary separately. The source checkout also includes the optional BWIKI reference catalog for glossary editing.
+The full portable ZIP ships with the JP glossary installed. The source checkout also includes the optional BWIKI reference catalog for glossary editing.
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">

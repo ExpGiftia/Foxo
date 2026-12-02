@@ -69,6 +69,8 @@ def tr(text, **kwargs):
 # ============================================================
 
 _TRANSLATIONS = {
+    '热键不可用': {'en': 'Unavailable'},
+    '开始/停止翻译 · 显示/隐藏覆盖层 · 强制刷新画面': {'en': 'Start/stop translation · Show/hide overlay · Refresh'},
     'PP-OCRv6 medium 日文专项': {'en': 'PP-OCRv6 medium Japanese UI'},
     'PP-OCRv5 server 日文专项': {'en': 'PP-OCRv5 server Japanese UI'},
     'PP-OCRv5 mobile（日文轻量）': {'en': 'PP-OCRv5 mobile (Japanese lightweight)'},
@@ -758,7 +760,7 @@ _TRANSLATIONS = {
     '当前版本': {'en': 'Current Version'},
     # ===== 显卡加速 OCR 与 AI 高并发极速模式 =====
     '自动推荐': {'en': 'Auto (Recommended)'},
-    'F8 在线复核：上传当前捕获范围至所选服务': {'en': 'F8 online OCR: send the captured area to the selected service'},
+    '手动在线复核：上传当前捕获范围至所选服务': {'en': 'Manual online OCR: send the captured area to the selected service'},
     '百度智能云（自有中转）': {'en': 'Baidu AI Cloud (your relay)'},
     '中转访问令牌（仅本次运行）': {'en': 'Relay access token (session only)'},
     '请填写百度云中转访问令牌': {'en': 'Enter the Baidu relay access token'},

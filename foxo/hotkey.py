@@ -15,6 +15,8 @@ user32 = ctypes.windll.user32
 
 WM_HOTKEY = 0x0312
 MOD_NOREPEAT = 0x4000
+MOD_ALT = 0x0001
+MOD_CONTROL = 0x0002
 
 # Virtual-Key Codes
 VK_F6 = 0x75
@@ -47,6 +49,7 @@ class GlobalHotkeyManager(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._registered_ids = []
+        self.shortcuts = {}
         self._filter = None
         self._installed = False
 
@@ -58,17 +61,18 @@ class GlobalHotkeyManager(QObject):
         app.installNativeEventFilter(self._filter)
         self._installed = True
 
-        bindings = [
-            (HOTKEY_ID_TOGGLE_TRANSLATE, MOD_NOREPEAT, VK_F6, 'F6'),
-            (HOTKEY_ID_TOGGLE_OVERLAY, MOD_NOREPEAT, VK_F7, 'F7'),
-            (HOTKEY_ID_FORCE_REFRESH, MOD_NOREPEAT, VK_F8, 'F8'),
-        ]
-        for hk_id, mod, vk, name in bindings:
-            ok = bool(user32.RegisterHotKey(None, hk_id, mod, vk))
-            if ok:
-                self._registered_ids.append(hk_id)
-            else:
-                print(f'[Hotkey] 注册全局热键 {name} 失败（可能已被其他程序占用）')
+        bindings = (
+            (HOTKEY_ID_TOGGLE_TRANSLATE, VK_F6, 'F6'),
+            (HOTKEY_ID_TOGGLE_OVERLAY, VK_F7, 'F7'),
+            (HOTKEY_ID_FORCE_REFRESH, VK_F8, 'F8'),
+        )
+        for hotkey_id, vk, name in bindings:
+            self.shortcuts[name] = ''
+            for modifiers, label in ((0, name), (MOD_CONTROL | MOD_ALT, 'Ctrl+Alt+' + name)):
+                if user32.RegisterHotKey(None, hotkey_id, MOD_NOREPEAT | modifiers, vk):
+                    self._registered_ids.append(hotkey_id)
+                    self.shortcuts[name] = label
+                    break
 
     def unregister_all(self, app=None):
         """注销所有已注册的全局热键"""
@@ -78,6 +82,7 @@ class GlobalHotkeyManager(QObject):
             except Exception:
                 pass
         self._registered_ids.clear()
+        self.shortcuts.clear()
         if self._installed and self._filter is not None and app is not None:
             try:
                 app.removeNativeEventFilter(self._filter)
