@@ -220,7 +220,8 @@ def _is_url_or_meaningless(text):
         return True
     if re.match(r'^www\.', t, re.IGNORECASE):
         return True
-    if re.match(r'^[\w-]+(\.[\w-]+)+\w$', t) and '.' in t:
+    # A bare host or filename needs a Latin suffix. Japanese level labels also contain dots.
+    if re.fullmatch(r'[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,63}', t):
         return True
     if re.search(r'[\w]+\.[a-z]{2,4}$', t) and ('/' in t or '\\' in t):
         return True

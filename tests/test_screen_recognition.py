@@ -43,6 +43,13 @@ class TestScreenRecognition(unittest.TestCase):
         self.assertFalse(results)
         self.assertIn('OCR 识别中...', statuses)
 
+    def test_level_prefix_does_not_make_a_japanese_label_a_hostname(self):
+        for label in ('Lv.1牧場', '推奨Lv.40', '地属性共鳴Lv.1ダメージ', '星識レベルがLv.2に到達'):
+            self.assertFalse(worker._is_url_or_meaningless(label))
+            self.assertTrue(worker._should_translate(label, 'ja', 'zh-CN'))
+        for text in ('example.com', 'menu.example.jp', 'https://example.jp', 'Lv.50'):
+            self.assertTrue(worker._is_url_or_meaningless(text))
+
     def test_empty_region_never_falls_through_to_desktop_capture(self):
         w = worker.TranslationWorker('ja', 'zh-CN', mode='region', region=None)
         errors = []
