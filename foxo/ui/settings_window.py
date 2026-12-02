@@ -26,7 +26,7 @@ from foxo.config import (
     config, save_config, DEFAULT_CONFIG, AI_PRESETS, PROJECT_ROOT,
     AUTHOR_NAME, AUTHOR_BILIBILI_URL, IS_FROZEN, APP_DIR,
 )
-from foxo.ocr_models import download_v5_rec_model, get_v5_rec_path, is_directml_available
+from foxo.ocr_models import download_v5_rec_model, get_v5_rec_path, is_directml_available, selected_v5_variant
 from foxo.i18n import tr
 from foxo.updater import (
     UpdateInfo,
@@ -1282,8 +1282,9 @@ class _OcrModelDownloadThread(QThread):
     finished_ok = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, variant, parent=None):
         super().__init__(parent)
+        self.variant = variant
         self._cancel_event = threading.Event()
 
     def cancel(self):
@@ -1291,7 +1292,8 @@ class _OcrModelDownloadThread(QThread):
 
     def run(self):
         try:
-            onnx_path = download_v5_rec_model(progress_cb=self.progress.emit, cancel_event=self._cancel_event)
+            onnx_path = download_v5_rec_model(progress_cb=self.progress.emit, cancel_event=self._cancel_event,
+                                              variant=self.variant)
             self.finished_ok.emit(str(onnx_path))
         except Exception as e:
             self.failed.emit(str(e))
@@ -1318,6 +1320,7 @@ class SettingsPanel(QFrame):
         self._update_downloading = False
         self._ocr_model_status_label = None
         self._ocr_model_btn = None
+        self._ocr_model_selector = None
         self._about_widgets = {}
         self.setObjectName('settingsPanel')
         # 与主窗口同样的无残影配置：避免 Windows 下透明窗口背景与 QSS 渐变合成残影
@@ -1652,6 +1655,7 @@ class SettingsPanel(QFrame):
         self._clear_cache_btn = None
         self._ocr_model_status_label = None
         self._ocr_model_btn = None
+        self._ocr_model_selector = None
         self._about_widgets = {}
         self._clear_layout(self.content_container)
 
@@ -2470,13 +2474,22 @@ class SettingsPanel(QFrame):
         bar_lay.setContentsMargins(12, 8, 10, 8)
         bar_lay.setSpacing(10)
 
+        selector = QComboBox()
+        selector.setAccessibleName(tr('本地识别模型'))
+        selector.addItem('PP-OCRv5 mobile', 'mobile')
+        selector.addItem('PP-OCRv5 server', 'server')
+        selector.setCurrentIndex(selector.findData(selected_v5_variant()))
+        selector.currentIndexChanged.connect(lambda: self._on_ocr_model_change(selector.currentData()))
+        self._ocr_model_selector = selector
+        bar_lay.addWidget(selector)
+
         self._ocr_model_status_label = QLabel('')
         self._ocr_model_status_label.setFont(ui_font(9.5, QFont.Medium))
         self._ocr_model_status_label.setStyleSheet('color: #44403C; background: transparent; border: none;')
         self._ocr_model_status_label.setWordWrap(True)
         bar_lay.addWidget(self._ocr_model_status_label, 1)
 
-        self._ocr_model_btn = AnimatedSecondaryButton(tr('下载 v5 模型 (16.6 MB)'), variant='outline', radius=8)
+        self._ocr_model_btn = AnimatedSecondaryButton('', variant='outline', radius=8)
         self._ocr_model_btn.setFont(ui_font(9.2, QFont.Bold))
         self._ocr_model_btn.setFixedHeight(30)
         self._ocr_model_btn.clicked.connect(self._on_download_ocr_model_clicked)
@@ -2485,27 +2498,37 @@ class SettingsPanel(QFrame):
         target_layout.addWidget(bar)
         self._refresh_ocr_gpu_model_bar()
 
+    def _on_ocr_model_change(self, variant):
+        config['ocr_rec_variant'] = variant
+        save_config(config)
+        reset_ocr_engine()
+        reset_dedup_state()
+        self._refresh_ocr_gpu_model_bar()
+
     def _refresh_ocr_gpu_model_bar(self):
         lbl = getattr(self, '_ocr_model_status_label', None)
         btn = getattr(self, '_ocr_model_btn', None)
         if lbl is None or btn is None:
             return
-        dml_txt = tr('DirectML GPU 已就绪') if _DIRECTML_AVAILABLE else tr('DirectML 未启用（CPU 模式）')
+        use_dml = _DIRECTML_AVAILABLE and config.get('use_directml', True)
+        dml_txt = tr('DirectML GPU 已就绪') if use_dml else tr('DirectML 未启用（CPU 模式）')
+        downloading = _is_thread_running(self._ocr_model_download_thread)
+        self._ocr_model_selector.setEnabled(not downloading)
         ready = bool(get_v5_rec_path())
         if ready:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：已就绪'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('模型已就绪'))
             lbl.setStyleSheet('color: #059669; background: transparent; border: none;')
-            btn.setText(tr('PP-OCRv5 mobile'))
+            btn.setText(tr('已下载'))
             btn.setEnabled(False)
         else:
-            lbl.setText(f'{dml_txt}  ·  ' + tr('PP-OCRv5 mobile：未下载'))
+            lbl.setText(f'{dml_txt}  ·  ' + tr('模型未下载'))
             lbl.setStyleSheet('color: #78716C; background: transparent; border: none;')
-            downloading = _is_thread_running(self._ocr_model_download_thread)
             if downloading:
                 btn.setText(tr('下载中...'))
                 btn.setEnabled(False)
             else:
-                btn.setText(tr('下载 v5 模型 (16.6 MB)'))
+                size = '84.6' if selected_v5_variant() == 'server' else '16.6'
+                btn.setText(tr('下载模型 ({size} MB)', size=size))
                 btn.setEnabled(True)
 
     def _on_download_ocr_model_clicked(self):
@@ -2520,7 +2543,8 @@ class SettingsPanel(QFrame):
             lbl.setText(tr('正在下载 OCR 模型...'))
             lbl.setStyleSheet('color: #B55E31; background: transparent; border: none;')
 
-        worker = _OcrModelDownloadThread(parent=self)
+        self._ocr_model_selector.setEnabled(False)
+        worker = _OcrModelDownloadThread(selected_v5_variant(), parent=self)
         self._ocr_model_download_thread = worker
 
         def _on_prog(done, total):
@@ -2553,6 +2577,8 @@ class SettingsPanel(QFrame):
             self._retiring_threads.discard(w)
             if self._ocr_model_download_thread is w:
                 self._ocr_model_download_thread = None
+                if self._ocr_model_selector is not None:
+                    self._ocr_model_selector.setEnabled(True)
             w.deleteLater()
 
         worker.progress.connect(_on_prog)
@@ -3960,7 +3986,7 @@ class SettingsPanel(QFrame):
             f'版本: Foxo v{__version__}',
             f'DXGI 可用: {"是" if dxgi_ok() else "否"}',
             f'当前翻译源: {config.get("translation_source", "unknown")}',
-            f'本地 PP-OCRv5 mobile: {"已就绪" if get_v5_rec_path() else "未下载"}',
+            f'本地 PP-OCRv5 {selected_v5_variant()}: {"已就绪" if get_v5_rec_path() else "未下载"}',
             f'截图引擎: {config.get("capture_engine", "unknown")}',
             f'界面语言: {config.get("language", "zh")}',
         ]
@@ -4161,16 +4187,15 @@ class SettingsWindow(QWidget):
             import threading
             def _warmup():
                 try:
-                    from foxo.worker import _get_ocr, _ocr_kwargs
+                    from foxo.worker import _run_ocr_on_image
                     if not get_v5_rec_path():
                         return
                     import numpy as np
-                    ocr = _get_ocr()
                     np.random.seed(42)
                     dummy = np.random.randint(0, 200, (640, 1152, 3), dtype=np.uint8)
-                    ocr(dummy, use_cls=False, **_ocr_kwargs())
+                    _run_ocr_on_image(dummy, 'ja', 'window')
                 except Exception as e:
-                    print(f'[预热] OCR 预热完成: {e}')
+                    print(f'[预热] OCR 预热失败: {e}')
             threading.Thread(target=_warmup, daemon=True).start()
         except Exception:
             pass
@@ -4960,7 +4985,7 @@ class SettingsWindow(QWidget):
 
     def start_translation(self):
         if not get_v5_rec_path():
-            self.status_label.setText(tr('请在设置 → 性能中下载 PP-OCRv5 mobile 模型'))
+            self.status_label.setText(tr('请在设置 → 性能中下载 PP-OCRv5 {variant} 模型', variant=selected_v5_variant()))
             if not self.isVisible():
                 self.restore_from_tray()
             return

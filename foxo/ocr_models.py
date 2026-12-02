@@ -1,4 +1,4 @@
-"""OCR 模型与显卡加速管理：DirectML 检测及PP-OCRv5 轻量模型按需下载与解析"""
+"""OCR 模型与显卡加速管理：DirectML 检测与 PP-OCRv5 识别模型下载、校验"""
 
 import hashlib
 import os
@@ -8,12 +8,18 @@ import requests
 
 from foxo import config as _config_mod
 
-V5_REC_NAME = 'ch_PP-OCRv5_rec_mobile.onnx'
-V5_REC_URL = (
-    'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/'
-    'onnx/PP-OCRv5/rec/' + V5_REC_NAME
+V5_REC_BASE_URL = (
+    'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/'
 )
-V5_REC_SHA256 = '5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5'
+# RapidAI's pinned ONNX exports contain the PaddleOCR recognition dictionary.
+V5_REC_SHA256 = {
+    'mobile': '5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669b1742c5',
+    'server': 'e09385400eaaaef34ceff54aeb7c4f0f1fe014c27fa8b9905d4709b65746562a',
+}
+
+
+def selected_v5_variant():
+    return _config_mod.config.get('ocr_rec_variant', 'mobile')
 
 
 def is_directml_available() -> bool:
@@ -40,27 +46,31 @@ def _sha256(path, mtime_ns, size):
     return digest.hexdigest()
 
 
-def get_v5_rec_path(dest_dir=None):
-    path = os.path.join(dest_dir or get_ocr_models_dir(), V5_REC_NAME)
+def get_v5_rec_path(dest_dir=None, *, variant=None):
+    variant = variant or selected_v5_variant()
+    expected_hash = V5_REC_SHA256[variant]
+    path = os.path.join(dest_dir or get_ocr_models_dir(), f'ch_PP-OCRv5_rec_{variant}.onnx')
     try:
         stat = os.stat(path)
-        if _sha256(path, stat.st_mtime_ns, stat.st_size) == V5_REC_SHA256:
+        if _sha256(path, stat.st_mtime_ns, stat.st_size) == expected_hash:
             return path
     except OSError:
         pass
     return None
 
 
-def download_v5_rec_model(dest_dir=None, progress_cb=None, cancel_event=None, timeout=45):
+def download_v5_rec_model(dest_dir=None, progress_cb=None, cancel_event=None, timeout=45, *, variant=None):
+    variant = variant or selected_v5_variant()
     folder = dest_dir or get_ocr_models_dir()
     os.makedirs(folder, exist_ok=True)
-    existing = get_v5_rec_path(folder)
+    existing = get_v5_rec_path(folder, variant=variant)
     if existing:
         return existing
+    name = f'ch_PP-OCRv5_rec_{variant}.onnx'
     return _download_with_mirrors(
-        (V5_REC_URL,), os.path.join(folder, V5_REC_NAME),
+        (V5_REC_BASE_URL + name,), os.path.join(folder, name),
         progress_cb=progress_cb, cancel_event=cancel_event, timeout=timeout,
-        expected_sha256=V5_REC_SHA256,
+        expected_sha256=V5_REC_SHA256[variant],
     )
 
 

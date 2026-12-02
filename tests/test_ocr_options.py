@@ -18,20 +18,24 @@ class TestOcrOptions(unittest.TestCase):
     def test_v5_download_rejects_corruption_and_reuses_verified_weights(self):
         payload = b'valid test contents'
         response = MagicMock(status_code=200, headers={})
-        with tempfile.TemporaryDirectory() as folder, patch.object(
-            ocr_models, 'V5_REC_SHA256', hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            ocr_models.V5_REC_SHA256, server=hashlib.sha256(payload).hexdigest()
         ), patch.object(ocr_models.requests, 'get', return_value=response) as get:
-            path = Path(folder, ocr_models.V5_REC_NAME)
+            path = Path(folder, 'ch_PP-OCRv5_rec_server.onnx')
             path.write_bytes(b'previous contents')
             response.iter_content.return_value = [b'incomplete']
             with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
-                ocr_models.download_v5_rec_model(folder)
+                ocr_models.download_v5_rec_model(folder, variant='server')
             self.assertEqual(path.read_bytes(), b'previous contents')
             response.iter_content.return_value = [payload]
-            self.assertEqual(ocr_models.download_v5_rec_model(folder), str(path))
+            self.assertEqual(ocr_models.download_v5_rec_model(folder, variant='server'), str(path))
+            self.assertTrue(get.call_args.args[0].endswith('/' + path.name))
             get.reset_mock()
-            self.assertEqual(ocr_models.download_v5_rec_model(folder), str(path))
+            self.assertEqual(ocr_models.download_v5_rec_model(folder, variant='server'), str(path))
             get.assert_not_called()
+            self.assertIsNone(ocr_models.get_v5_rec_path(folder, variant='mobile'))
+            with patch.dict(config, ocr_rec_variant='server'):
+                self.assertEqual(ocr_models.get_v5_rec_path(folder), str(path))
 
     def test_legacy_engine_always_migrates_to_local_v5(self):
         import json
@@ -45,6 +49,7 @@ class TestOcrOptions(unittest.TestCase):
                 with patch.object(cfg, 'CONFIG_FILE', str(path)):
                     loaded = cfg.load_config()
                 self.assertEqual(loaded['ocr_engine'], 'rapidocr_v5')
+                self.assertEqual(loaded['ocr_rec_variant'], 'mobile')
                 self.assertTrue(loaded['cloud_ocr_on_refresh'])
                 self.assertNotIn('winrt_scale', loaded)
 

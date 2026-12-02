@@ -130,6 +130,7 @@ DEFAULT_CONFIG = {
     'capture_engine': 'dxgi',           # 截图引擎: 'dxgi' | 'mss'
     'cloud_ocr_on_refresh': False,
     'ocr_engine': 'rapidocr_v5',
+    'ocr_rec_variant': 'mobile',
     'use_directml': True,               # 启用 DirectML 显卡加速 RapidOCR（需 onnxruntime-directml）
     'ai_batch_max_items': 12,           # 非极速模式 AI 并发分片每批最大条数
     'stable_interval_ms': 500,          # 动态背景稳定后的温和轮询间隔
@@ -207,6 +208,8 @@ def load_config():
                 for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update'):
                     merged.pop(obsolete, None)
                 merged['ocr_engine'] = 'rapidocr_v5'
+                if merged.get('ocr_rec_variant') not in ('mobile', 'server'):
+                    merged['ocr_rec_variant'] = 'mobile'
                 merged['first_run_completed'] = True
                 merged['language'] = 'zh'
                 merged['src_lang'] = 'ja'

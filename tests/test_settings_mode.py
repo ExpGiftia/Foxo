@@ -45,6 +45,23 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
                 loaded_pro = config_mod.load_config()
             self.assertEqual(loaded_pro['settings_mode'], 'pro')
 
+    def test_recognizer_selection_survives_reopening_settings(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(config_mod, 'OCR_MODELS_DIR', folder), patch.object(
+            config_mod, 'CONFIG_FILE', os.path.join(folder, 'config.json')
+        ), patch.dict(config, ocr_rec_variant='mobile'):
+            panel = SettingsPanel(logo_icon=QIcon())
+            self.addCleanup(panel.close)
+            panel._switch_tab('perf')
+            selector = panel._ocr_model_selector
+            selector.setCurrentIndex(selector.findData('server'))
+            self.assertEqual(config_mod.load_config()['ocr_rec_variant'], 'server')
+            self.assertIn('84.6', panel._ocr_model_btn.text())
+            panel._switch_tab('about')
+            panel._switch_tab('perf')
+            self.assertEqual(panel._ocr_model_selector.currentData(), 'server')
+            panel._ocr_model_selector.setCurrentIndex(panel._ocr_model_selector.findData('mobile'))
+            self.assertIn('16.6', panel._ocr_model_btn.text())
+
     def test_mode_toggle_position_and_tab_visibility(self):
         config['settings_mode'] = 'simple'
         config['translation_source'] = 'ai'
@@ -157,7 +174,7 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
             'AI 最大并发数',
             '极速模式每批条数',
             '显卡加速 OCR (DirectML)',
-            '下载 v5 模型 (16.6 MB)',
+            '下载模型 ({size} MB)',
         ]
         try:
             with patch('foxo.config.save_config'):

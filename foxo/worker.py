@@ -57,7 +57,7 @@ try:
 except ImportError:
     _HAS_ADV_OCR = False
 
-from foxo.ocr_models import get_v5_rec_path, is_directml_available
+from foxo.ocr_models import get_v5_rec_path, is_directml_available, selected_v5_variant
 
 _ocr_lock = threading.RLock()
 
@@ -904,7 +904,7 @@ def _get_ocr():
         use_dml = bool(config.get('use_directml', True)) and is_directml_available()
         model_path = get_v5_rec_path()
         if not model_path:
-            raise RuntimeError('请在设置 → 性能中下载 PP-OCRv5 mobile 模型')
+            raise RuntimeError(f'请在设置 → 性能中下载 PP-OCRv5 {selected_v5_variant()} 模型')
         sig = (use_dml, model_path)
         if _state.ocr_model is None or _state.ocr_model_sig != sig:
             from rapidocr_onnxruntime import RapidOCR
@@ -926,6 +926,12 @@ def _get_ocr():
         return _state.ocr_model
 
 
+def recognition_provider(model):
+    """返回识别会话实际启用的首选后端，包括初始化失败后的 CPU 回退。"""
+    session = model.text_rec.session.session
+    return session.get_providers()[0]
+
+
 def _run_ocr_on_image(img, src_lang, mode, use_multi_scale=False):
     """统一 OCR 入口：使用 DirectML/CPU 运行 PP-OCRv5
 
@@ -934,7 +940,7 @@ def _run_ocr_on_image(img, src_lang, mode, use_multi_scale=False):
     """
     ocr_model = _get_ocr()
     ocr_kwargs = _ocr_kwargs(mode)
-    gpu_active = bool(config.get('use_directml', True)) and is_directml_available()
+    gpu_active = recognition_provider(ocr_model) == 'DmlExecutionProvider'
 
     if use_multi_scale and _HAS_ADV_OCR and not gpu_active:
         detect_w = config.get('multi_scale_detect_width', 640)
@@ -1266,10 +1272,8 @@ class TranslationWorker(QThread):
             # === 2. OCR 识别（支持局部脏区域增量 OCR）===
             if cloud_refresh:
                 engine_tag = 'Google Vision'
-            elif bool(config.get('use_directml', True)) and is_directml_available():
-                engine_tag = 'PP-OCRv5 GPU'
             else:
-                engine_tag = 'PP-OCRv5'
+                engine_tag = f'PP-OCRv5 {selected_v5_variant()}'
             self.finished_status.emit(f'OCR 识别中 ({engine_tag})...')
 
             h_img, w_img = img.shape[:2]
