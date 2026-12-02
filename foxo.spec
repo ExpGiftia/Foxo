@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for Foxo v0.1.0 (单文件 Foxo.exe)"""
+"""PyInstaller spec for the standalone Foxo.exe."""
 
 import os
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
