@@ -1,7 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for Foxo v0.1.0 (单文件 Foxo.exe)"""
 
+import json
 import os
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 PROJ = os.path.abspath('.')
@@ -10,16 +12,25 @@ rapidocr_datas = collect_data_files('rapidocr_onnxruntime')
 onnxrt_datas = collect_data_files('onnxruntime')
 onnxrt_bins = collect_dynamic_libs('onnxruntime')
 
-# 仅收集 data/ 下的种子 JSON（词典与词库包），严禁把本地 translate_cache.db* 打包进发行版 exe
-data_jsons = []
-_data_root = os.path.join(PROJ, 'data')
-if os.path.isdir(_data_root):
-    for _root, _dirs, _files in os.walk(_data_root):
-        _dirs[:] = [name for name in _dirs if name != 'local_glossaries']
-        _rel_dir = os.path.relpath(_root, PROJ)
-        for _fname in _files:
-            if _fname.endswith('.json'):
-                data_jsons.append((os.path.join(_root, _fname), _rel_dir))
+# Only ship the dictionaries the OCR client consumes. Local working files and
+# reference catalogs are never build inputs.
+source_data = Path(PROJ) / 'data'
+seed_dir = Path(workpath) / 'seed'
+seed_dir.mkdir(exist_ok=True)
+pack_name = 'azur_promilia.json'
+pack = json.loads((source_data / 'packs' / pack_name).read_text(encoding='utf-8'))
+seed = {
+    'terms': {src: dst for src, dst in pack['terms'].items() if isinstance(dst, str)},
+    'entries': [
+        {'src': entry['src'], 'dst': entry['dst']}
+        for entry in pack['entries'] if entry.get('enabled', True)
+    ],
+}
+(seed_dir / pack_name).write_text(json.dumps(seed, ensure_ascii=False), encoding='utf-8')
+data_jsons = [
+    (str(source_data / 'game_dict.json'), 'data'),
+    (str(seed_dir / pack_name), 'data/packs'),
+]
 
 datas = [
     (os.path.join(PROJ, 'assets'), 'assets'),
