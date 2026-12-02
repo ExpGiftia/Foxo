@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 from foxo import __version__
 from foxo.config import (
     config, save_config, DEFAULT_CONFIG, AI_PRESETS, PROJECT_ROOT,
-    AUTHOR_NAME,
+    AUTHOR_NAME, backup_api_error,
 )
 from foxo.ocr_models import download_v5_rec_model, get_v5_rec_path, is_directml_available, selected_v5_variant
 from foxo.i18n import tr
@@ -1105,10 +1105,57 @@ class SettingsPanel(QFrame):
         t_row.addWidget(t_btn)
         c.addLayout(t_row)
 
+        self._add_glossary_miss_settings(c)
         c.addStretch()
 
         self._refresh_provider_ui(self.current_provider)
         self._rebuild_api_form(self.current_provider)
+
+    def _add_glossary_miss_settings(self, layout):
+        saved = config['glossary_miss_api']
+        card = self._make_card()
+        form = QVBoxLayout(card)
+        enabled = QCheckBox(tr('词库和缓存未命中时使用备用 API'))
+        enabled.setChecked(saved['enabled'])
+        form.addWidget(enabled)
+        fields = QWidget()
+        grid = QGridLayout(fields)
+        grid.setContentsMargins(0, 0, 0, 0)
+        edits = {}
+        for row, (key, label, example) in enumerate((
+                ('base_url', 'API 地址', 'https://…/v1'),
+                ('model', '模型名', 'model-name'),
+                ('api_key', 'API Key', ''))):
+            edit = QLineEdit(saved[key])
+            edit.setPlaceholderText(example)
+            if key == 'api_key':
+                edit.setEchoMode(QLineEdit.Password)
+            grid.addWidget(QLabel(tr(label)), row, 0)
+            grid.addWidget(edit, row, 1)
+            edits[key] = edit
+        form.addWidget(fields)
+        fields.setVisible(enabled.isChecked())
+        enabled.toggled.connect(fields.setVisible)
+        note = QLabel(tr('仅向此兼容 Chat Completions 的接口发送未命中的 OCR 文字。'))
+        note.setWordWrap(True)
+        form.addWidget(note)
+        apply = QPushButton(tr('保存备用 API 设置'))
+        form.addWidget(apply)
+
+        def apply_settings():
+            settings = {k: e.text().strip() for k, e in edits.items()}
+            settings['enabled'] = enabled.isChecked()
+            error = backup_api_error(settings) if settings['enabled'] else ''
+            if error:
+                note.setText(tr(error))
+                return
+            config['glossary_miss_api'] = settings
+            save_config(config)
+            reset_dedup_state()
+            note.setText(tr('备用 API 设置已保存'))
+
+        apply.clicked.connect(apply_settings)
+        layout.addWidget(card)
 
     def _on_provider_clicked(self, key):
         self.current_provider = key
@@ -3617,7 +3664,8 @@ class SettingsWindow(QWidget):
             if not self.isVisible():
                 self.restore_from_tray()
             return
-        if hasattr(self, 'settings_panel') and self.settings_panel.current_provider == 'ai':
+        if (hasattr(self, 'settings_panel') and self.settings_panel.current_provider == 'ai'
+                and not config.get('glossary_miss_api', {}).get('enabled')):
             ai_cfg = config.get('ai') or {}
             warmup_ai_connection(ai_cfg.get('base_url', ''), ai_cfg.get('api_key', ''))
         self.running = True

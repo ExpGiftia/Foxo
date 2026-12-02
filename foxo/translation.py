@@ -10,6 +10,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from concurrent.futures import ThreadPoolExecutor
 
+from urllib.parse import urlsplit
+
 from foxo.config import config, game_dict
 
 # ============================================================
@@ -888,8 +890,7 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
         return {}, '未配置 AI 模型'
 
     url_norm = (base_url or 'https://api.openai.com/v1').rstrip('/')
-    is_local = 'localhost' in url_norm or '127.0.0.1' in url_norm
-    if not api_key and not is_local:
+    if not api_key and urlsplit(url_norm).hostname not in ('localhost', '127.0.0.1', '::1'):
         return {}, '未配置 AI API Key'
 
     endpoint = url_norm if url_norm.endswith('/chat/completions') else url_norm + '/chat/completions'
@@ -1353,7 +1354,8 @@ def translate_one(text, src='ja', dest='zh-CN', provider=None):
         keys = list(_translate_cache.keys())
         for k in keys[:len(keys) // 2]:
             del _translate_cache[k]
-    _translate_cache[key] = final
+    if final and final != text:
+        _translate_cache[key] = final
     return final
 
 

@@ -5,6 +5,7 @@ import hashlib
 import queue
 import re
 import threading
+import unicodedata
 from difflib import SequenceMatcher
 import numpy as np
 from concurrent.futures import as_completed, TimeoutError as FuturesTimeoutError
@@ -16,10 +17,11 @@ from foxo.translation import (
 )
 from foxo.capture import (
     get_window_rect, is_window_valid, capture_fullscreen, capture_region,
-    frame_hash, frame_hash_distance,
+    frame_hash, frame_hash_distance, frame_hash_local_distance,
 )
 from foxo.color_sampler import sample_box_style
-from foxo.config import config
+from foxo.game_pack import pack_manager
+from foxo.config import backup_api_error, config
 from foxo.state import TranslationState
 
 # 全局翻译状态实例
@@ -334,7 +336,8 @@ def _tighten_rapidocr_box(box):
 
 def _extract_digits(text):
     """提取归一化文本中的阿拉伯数字序列，防止数值变动被模糊锚定误吞"""
-    return ''.join(re.findall(r'\d+', text or ''))
+    value = unicodedata.normalize('NFKC', text or '').replace('−', '-')
+    return tuple(re.findall(r'[+\-]?\d+(?:[.,]\d+)*(?:[%％])?', value))
 
 
 def _match_prev_anchored_items(to_translate, prev_anchored, pos_tol=18.0, fuzzy_ratio=0.82):
@@ -351,7 +354,8 @@ def _match_prev_anchored_items(to_translate, prev_anchored, pos_tol=18.0, fuzzy_
         norm = _normalize_ocr_text(text)
         if not norm:
             continue
-        cur_digits = _extract_digits(norm)
+        cur_digits = _extract_digits(text)
+        literal = pack_manager.literal_translation(text)
 
         best_j = None
         best_score = -1.0
@@ -381,12 +385,13 @@ def _match_prev_anchored_items(to_translate, prev_anchored, pos_tol=18.0, fuzzy_
             if not near_center and not same_row_overlap:
                 continue
 
-            prev_digits = _extract_digits(p_norm)
+            if cur_digits != _extract_digits(prev.get('text', p_norm)):
+                continue
+            if literal is not None and prev.get('text') != text and prev.get('translated') != literal:
+                continue
             if near_center and norm == p_norm:
                 score = 2.0 - (abs(cx - float(prev['cx'])) + abs(cy - float(prev['cy']))) * 0.001
             elif near_center and len(norm) >= 4 and len(p_norm) >= 4:
-                if cur_digits != prev_digits:
-                    continue
                 sm = SequenceMatcher(None, norm, p_norm)
                 ratio = sm.ratio()
                 matched_chars = sum(b.size for b in sm.get_matching_blocks())
@@ -400,8 +405,6 @@ def _match_prev_anchored_items(to_translate, prev_anchored, pos_tol=18.0, fuzzy_
                     abs(cx - float(prev['cx'])) + abs(cy - float(prev['cy']))
                 ) * 0.001
             elif same_row_overlap and min(len(norm), len(p_norm)) >= 6:
-                if cur_digits and prev_digits and cur_digits != prev_digits:
-                    continue
                 sm = SequenceMatcher(None, norm, p_norm)
                 ratio = sm.ratio()
                 matched_chars = sum(b.size for b in sm.get_matching_blocks())
@@ -734,6 +737,7 @@ def _merge_lines_into_paragraphs(boxes_texts):
         x2, y2 = max(xs), max(ys)
         lines.append({
             'idx': idx,
+            'standalone': pack_manager.literal_translation(text) is not None,
             'box': box,
             'text': text,
             'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
@@ -846,6 +850,7 @@ def _merge_lines_into_paragraphs(boxes_texts):
                 and x_overlap >= x_overlap_min
                 and text_ok
                 and not paragraph_break_by_punct
+                and not (prev['standalone'] or line['standalone'])
             )
             if rel_gap > rel_gap_hard_cut:
                 same_paragraph = False
@@ -932,6 +937,44 @@ def recognition_provider(model):
     return session.get_providers()[0]
 
 
+def _recheck_short_labels(model, image, lines, scale):
+    """Re-read at most two uncertain horizontal labels from their original pixels."""
+    height, width = image.shape[:2]
+    lines = list(lines or [])
+    attempts = 0
+    for i, item in enumerate(lines):
+        if len(item) < 3:
+            continue
+        box, text, confidence = item
+        score = _to_float(confidence, 1, 0)
+        if not (0.65 <= score < 0.98 and 3 <= len(text) <= 16 and _re_japanese_full.search(text)):
+            continue
+        x1, y1, x2, y2, w, h = _box_rect(box)
+        # Missing glyphs sometimes leave a high-confidence short word in a wide box.
+        sparse = w > 1.85 * h * len(text)
+        if w < 1.5 * h or (score >= 0.90 and not sparse):
+            continue
+        left, top = max(0, int(x1 / scale) - 2), max(0, int(y1 / scale) - 2)
+        right, bottom = min(width, int(np.ceil(x2 / scale)) + 2), min(height, int(np.ceil(y2 / scale)) + 2)
+        crop = image[top:bottom, left:right]
+        if not crop.size:
+            continue
+        candidates, _ = model(np.ascontiguousarray(crop), use_det=False, use_cls=False)
+        if candidates and len(candidates) == 1:
+            candidate, new_score = candidates[0]
+            similarity = SequenceMatcher(None, text, candidate)
+            agrees = similarity.ratio() >= 0.75
+            if sparse and len(text) < len(candidate) <= w / h + 2:
+                agrees |= sum(block.size for block in similarity.get_matching_blocks()) == len(text)
+            gain = 0.025 if sparse and score >= 0.90 else 0.05
+            if agrees and new_score >= max(0.95, score + gain):
+                lines[i] = (box, candidate, new_score)
+        attempts += 1
+        if attempts == 2:
+            break
+    return lines
+
+
 def _run_ocr_on_image(img, src_lang, mode, use_multi_scale=False):
     """统一 OCR 入口：使用 DirectML/CPU 运行 PP-OCRv5
 
@@ -940,13 +983,15 @@ def _run_ocr_on_image(img, src_lang, mode, use_multi_scale=False):
     """
     ocr_model = _get_ocr()
     ocr_kwargs = _ocr_kwargs(mode)
+    # Both capture engines return RGB. RapidOCR accepts OpenCV BGR arrays.
+    img = np.ascontiguousarray(img[:, :, ::-1])
     gpu_active = recognition_provider(ocr_model) == 'DmlExecutionProvider'
 
     if use_multi_scale and _HAS_ADV_OCR and not gpu_active:
         detect_w = config.get('multi_scale_detect_width', 640)
         with _ocr_lock:
             ms_results = multi_scale_ocr(ocr_model, img, ocr_kwargs, detect_width=detect_w)
-        return [(box, text, conf) for box, text, conf in ms_results], 1.0
+            return _recheck_short_labels(ocr_model, img, ms_results, 1.0), 1.0
 
     max_width = _ocr_max_width(mode)
     if gpu_active and mode == 'fullscreen':
@@ -956,14 +1001,14 @@ def _run_ocr_on_image(img, src_lang, mode, use_multi_scale=False):
     if w_img > max_width:
         import cv2
         scale = max_width / w_img
-        ocr_img = cv2.resize(img, (max_width, int(h_img * scale)), interpolation=cv2.INTER_AREA)
+        ocr_img = cv2.resize(img, (max_width, max(1, round(h_img * scale))), interpolation=cv2.INTER_AREA)
     else:
         ocr_img = img
     if not ocr_img.flags['C_CONTIGUOUS']:
         ocr_img = np.ascontiguousarray(ocr_img)
     with _ocr_lock:
         result, _ = ocr_model(ocr_img, use_cls=False, **ocr_kwargs)
-    return (result or []), scale
+        return _recheck_short_labels(ocr_model, img, result, scale), scale
 
 
 def _to_float(val, divisor, default):
@@ -1198,8 +1243,8 @@ class TranslationWorker(QThread):
         batch_started = False
         try:
             cloud_refresh = self.force_refresh and self.cloud_ocr_key is not None
-            if cloud_refresh and self.mode == 'region' and not self.region:
-                raise ValueError('请先选择在线 OCR 的截图区域')
+            if self.mode == 'region' and not self.region:
+                raise ValueError('请先选择 OCR 的截图区域')
             # === 0. DXGI 预热 ===
             use_dxgi = _HAS_DXGI and config.get('capture_engine', 'dxgi') == 'dxgi'
             if use_dxgi:
@@ -1269,11 +1314,7 @@ class TranslationWorker(QThread):
                 return
 
             # === 2. OCR 识别（支持局部脏区域增量 OCR）===
-            if cloud_refresh:
-                engine_tag = 'Google Vision'
-            else:
-                engine_tag = f'PP-OCRv5 {selected_v5_variant()}'
-            self.finished_status.emit(f'OCR 识别中 ({engine_tag})...')
+            self.finished_status.emit('OCR 识别中...')
 
             h_img, w_img = img.shape[:2]
             total_area = max(1, h_img * w_img)
@@ -1318,7 +1359,7 @@ class TranslationWorker(QThread):
                                     [p[0] / c_scale + rx, p[1] / c_scale + ry]
                                     for p in box
                                 ]
-                                new_results.append((mapped_box, text, conf))
+                                new_results.append((_tighten_rapidocr_box(mapped_box), text, conf))
 
                         # 保留未与任何脏区域相交的旧 OCR 项（固定 UI 字纹丝不动！）
                         result = []
@@ -1345,8 +1386,10 @@ class TranslationWorker(QThread):
                 if status == 'window_closed' or current is None:
                     self._clear_overlay_and_state('目标画面不可用')
                     return
-                if current.shape != img.shape or frame_hash_distance(frame_hash(current), start_frame_hash) >= max(
-                        28, 6 * int(config.get('frame_hash_threshold', 4))):
+                threshold = max(28, 6 * int(config.get('frame_hash_threshold', 4)))
+                if (current.shape != img.shape
+                        or frame_hash_local_distance(frame_hash(current), start_frame_hash) >= threshold
+                        or (self.mode == 'window' and get_window_rect(self.target_hwnd) != (x, y, w, h))):
                     self._clear_overlay_and_state('画面已切换，正在刷新...')
                     self.recheck_needed.emit()
                     return
@@ -1365,12 +1408,12 @@ class TranslationWorker(QThread):
                 conf = item[2] if len(item) >= 3 else 1.0
                 if scale != 1.0:
                     box = [[p[0] / scale, p[1] / scale] for p in box]
-                if not cloud_refresh:
+                if not cloud_refresh and not use_incremental:
                     box = _tighten_rapidocr_box(box)
                 normalized_ocr.append((box, text, conf))
 
             if self.mode in ('fullscreen', 'window'):
-                _state.prev_ocr_results = normalized_ocr[:250]
+                _state.prev_ocr_results = normalized_ocr if len(normalized_ocr) <= 250 else None
 
             if self._abort:
                 return
@@ -1384,10 +1427,10 @@ class TranslationWorker(QThread):
                 try:
                     conf_f = float(conf)
                 except (TypeError, ValueError):
-                    conf_f = 1.0
+                    continue
                 if not text or not text.strip():
                     continue
-                if conf_f < conf_thresh:
+                if not np.isfinite(conf_f) or conf_f < conf_thresh:
                     continue
                 text_key = _clean_ocr_text(text, self.src_lang)
                 if not text_key or not _should_translate(text_key, self.src_lang, self.dest_lang):
@@ -1396,6 +1439,8 @@ class TranslationWorker(QThread):
                 to_translate.append((box, text_key))
 
             if not to_translate:
+                if _HAS_ADV_OCR:
+                    reset_temporal_filter()
                 prev_hash = _state.last_frame_hash
                 scene_dist = (
                     frame_hash_distance(start_frame_hash, prev_hash)
@@ -1442,6 +1487,8 @@ class TranslationWorker(QThread):
                     to_translate = [(b, t) for b, t in to_translate if t in confirmed_texts]
                     raw_texts = [t for _, t in to_translate]
                     has_unconfirmed_texts = len(to_translate) < orig_count
+                    if has_unconfirmed_texts:
+                        _state.prev_frame = None
                     if not to_translate:
                         # 旧页面文本已全部消失：立刻清掉过期覆盖层，且不锁死 prev_frame，触发下一帧立即确认
                         if _state.last_texts_hash is not None:
@@ -1725,14 +1772,22 @@ class TranslationWorker(QThread):
             cache_writes_trans = []
             self.finished_status.emit(f'翻译中 ({len(unique_missed_texts)}/{total} 段新文本)...')
 
-            if self.provider == 'ai':
-                ai_cfg = config.get('ai', {})
+            backup = config.get('glossary_miss_api', {})
+            use_backup = backup.get('enabled', False)
+            if use_backup or self.provider == 'ai':
+                if use_backup:
+                    error = backup_api_error(backup)
+                    if error:
+                        self.finished_error.emit(error)
+                        self.batch_done.emit()
+                        return
+                ai_cfg = backup if use_backup else config.get('ai', {})
                 api_key = (ai_cfg.get('api_key', '') or '').strip()
                 base_url = (ai_cfg.get('base_url', '') or '').strip()
                 model = (ai_cfg.get('model', '') or '').strip()
                 is_local = 'localhost' in base_url or '127.0.0.1' in base_url
 
-                if not model or (not api_key and not is_local):
+                if not use_backup and (not model or (not api_key and not is_local)):
                     self.finished_error.emit('请先在设置中配置 AI API Key 和模型')
                     self.batch_done.emit()
                     return
@@ -1740,8 +1795,10 @@ class TranslationWorker(QThread):
                 from foxo.translation import (
                     build_ai_system_prompt, plan_ai_chunks, translate_ai_chunk,
                 )
-                self.finished_status.emit(f'AI 翻译中 ({len(unique_missed_texts)} 段)...')
-                sys_prompt = build_ai_system_prompt(self.src_lang, self.dest_lang, is_batch=True)
+                provider_name = '备用 API' if use_backup else 'AI'
+                self.finished_status.emit(f'{provider_name} 翻译中 ({len(unique_missed_texts)} 段)...')
+                sys_prompt = build_ai_system_prompt(self.src_lang, self.dest_lang, is_batch=True,
+                                                   glossary={} if use_backup else None)
                 batch_limit = max(4, min(24, int(config.get('ai_batch_max_items', 12))))
                 turbo_mode = bool(config.get('ai_turbo_concurrency', True))
                 turbo_chunk_size = max(1, min(6, int(config.get('ai_turbo_chunk_size', 2))))
@@ -2060,7 +2117,15 @@ class TranslationWorker(QThread):
                 to_translate, resolved, styles, carried_miss_counts=carried_miss_counts
             )
             elapsed = time.time() - start_time
-            self.finished_status.emit(f'完成 ({elapsed:.2f}s)')
+            missing = sum(value is None for value in resolved)
+            if missing and _state.partial_retry_hash != cur_texts_hash:
+                _state.partial_retry_hash = cur_texts_hash
+                _state.prev_frame = None
+                _state.last_texts_hash = None
+                self.recheck_needed.emit()
+            elif not missing:
+                _state.partial_retry_hash = None
+            self.finished_status.emit(f'完成 ({elapsed:.2f}s，{missing} 段待翻译)' if missing else f'完成 ({elapsed:.2f}s)')
             batch_started = False
             self.batch_done.emit()
 

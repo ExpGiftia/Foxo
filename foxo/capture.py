@@ -124,9 +124,9 @@ def capture_region(x, y, w, h):
 def frame_hash(img):
     """降采样灰度图，用于帧间比较"""
     h, w = img.shape[:2]
-    sh, sw = max(1, h // 64), max(1, w // 64)
-    small = img[::sh, ::sw, :3].mean(axis=2)
-    return small[:64, :64].astype(np.uint8)
+    import cv2
+    small = cv2.resize(img[:, :, :3], (min(64, w), min(64, h)), interpolation=cv2.INTER_AREA)
+    return small.mean(axis=2).astype(np.uint8)
 
 
 def frame_hash_distance(h1, h2):
@@ -144,10 +144,11 @@ def frame_hash_local_distance(h1, h2):
     h, w = diff.shape[:2]
     if h < 8 or w < 8:
         return int(diff.mean())
-    gh, gw = h // 8, w // 8
-    cropped = diff[:gh * 8, :gw * 8]
-    block_mads = cropped.reshape(8, gh, 8, gw).mean(axis=(1, 3))
-    return int(round(float(block_mads.max())))
+    rows = np.linspace(0, h, 9, dtype=int)
+    cols = np.linspace(0, w, 9, dtype=int)
+    totals = np.add.reduceat(np.add.reduceat(diff, rows[:-1], axis=0), cols[:-1], axis=1)
+    areas = np.diff(rows)[:, None] * np.diff(cols)
+    return int(round(float((totals / areas).max())))
 
 
 def set_exclude_from_capture(widget, enabled=True):

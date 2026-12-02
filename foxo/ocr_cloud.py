@@ -12,7 +12,7 @@ _LINE_BREAKS = {'EOL_SURE_SPACE', 'LINE_BREAK', 'HYPHEN'}
 
 
 def _lines(paragraph):
-    text, points = [], []
+    text, points, scores = [], [], []
 
     def finish():
         line = ''.join(text).strip()
@@ -20,9 +20,11 @@ def _lines(paragraph):
             xs, ys = zip(*points)
             left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
             if right > left and bottom > top:
-                yield ([[left, top], [right, top], [right, bottom], [left, bottom]], line, 1.0)
+                confidence = sum(scores) / len(scores) if scores else 1.0
+                yield ([[left, top], [right, top], [right, bottom], [left, bottom]], line, confidence)
         text.clear()
         points.clear()
+        scores.clear()
 
     for word in paragraph.get('words', []):
         for symbol in word.get('symbols', []):
@@ -34,6 +36,9 @@ def _lines(paragraph):
             elif prefix and kind in ('SPACE', 'SURE_SPACE'):
                 text.append(' ')
             text.append(symbol.get('text', ''))
+            score = symbol.get('confidence', word.get('confidence', paragraph.get('confidence')))
+            if isinstance(score, (int, float)) and 0 <= score <= 1:
+                scores.append(score)
             vertices = symbol.get('boundingBox', {}).get('vertices') or word.get('boundingBox', {}).get('vertices', [])
             points.extend((p.get('x', 0), p.get('y', 0)) for p in vertices)
             if not prefix and kind in _LINE_BREAKS:

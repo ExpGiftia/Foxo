@@ -709,6 +709,15 @@ _TRANSLATIONS = {
         'en': 'Adjust fluidity and richness of transitions, smooth scrolling, cards, and buttons'
     },
 
+    '词库和缓存未命中时使用备用 API': {'en': 'Use a backup API for glossary and cache misses'},
+    'API 地址': {'en': 'API URL'},
+    '模型名': {'en': 'Model name'},
+    '仅向此兼容 Chat Completions 的接口发送未命中的 OCR 文字。': {'en': 'Only unmatched OCR text is sent to this Chat Completions endpoint.'},
+    '保存备用 API 设置': {'en': 'Save backup API settings'},
+    '备用 API 设置已保存': {'en': 'Backup API settings saved'},
+    '请填写有效的备用 API 地址': {'en': 'Enter a valid backup API URL'},
+    '请填写备用 API 模型名': {'en': 'Enter a backup model name'},
+    '请填写备用 API Key': {'en': 'Enter a backup API key'},
     # 翻译测速面板
     '模型 {name}': {'en': 'Model {name}'},
     '翻译源 {name}': {'en': 'Provider {name}'},

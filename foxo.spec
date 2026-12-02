@@ -15,6 +15,7 @@ data_jsons = []
 _data_root = os.path.join(PROJ, 'data')
 if os.path.isdir(_data_root):
     for _root, _dirs, _files in os.walk(_data_root):
+        _dirs[:] = [name for name in _dirs if name != 'local_glossaries']
         _rel_dir = os.path.relpath(_root, PROJ)
         for _fname in _files:
             if _fname.endswith('.json'):
@@ -27,7 +28,6 @@ datas = [
 hiddenimports = [
     'rapidocr_onnxruntime',
     'rapidocr_onnxruntime.utils',
-    'rapidocr_onnxruntime.rapid_ocr_api',
     'onnxruntime',
     'onnxruntime.capi',
     'PIL',
@@ -52,7 +52,7 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
-        'tests', 'pytest', 'matplotlib', 'tkinter',
+        'foxo_local_ui', 'tests', 'pytest', 'matplotlib', 'tkinter',
         'torch', 'torchvision', 'tensorflow', 'tensorboard',
         'pandas', 'scipy', 'sklearn', 'sympy',
         'IPython', 'jupyter', 'notebook',

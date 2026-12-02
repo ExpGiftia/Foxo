@@ -154,6 +154,7 @@ class GamePack:
         self.raw_data = data or {}
         self.meta = self.raw_data.get('meta', {})
         self.name = self.meta.get('name', pack_id)
+        self.local_terms = {}
         self.terms = dict(self.raw_data.get('terms', {}))
         self.entries = list(self.raw_data.get('entries', []))
         self._build_index()
@@ -216,6 +217,8 @@ class GamePack:
         if not text:
             return None
         key = text.strip()
+        if key in self.local_terms:
+            return self.local_terms[key]
         if key in self._terms_exact:
             return self._terms_exact[key]
         if key.isascii():
@@ -474,7 +477,15 @@ class GamePackManager:
             try:
                 with open(fpath, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                self._packs[pack_id] = GamePack(pack_id, data, file_path=fpath)
+                pack = GamePack(pack_id, data, file_path=fpath)
+                self._packs[pack_id] = pack
+                local_path = os.path.join(os.path.dirname(self.packs_dir), 'local_glossaries', fname)
+                if os.path.isfile(local_path):
+                    with open(local_path, encoding='utf-8-sig') as local:
+                        pairs = json.load(local)
+                    if not isinstance(pairs, dict):
+                        raise ValueError('invalid local glossary')
+                    pack.local_terms = {k: v for k, v in pairs.items() if k and isinstance(v, str) and v.strip()}
             except Exception as e:
                 print(f'[GamePack] 加载 {fname} 失败: {e}')
 
@@ -494,6 +505,13 @@ class GamePackManager:
         from foxo.config import config
         pack_id = config.get('active_game_pack', 'azur_promilia')
         return self.get_pack(pack_id)
+
+    def literal_translation(self, text):
+        pack = self.get_active_pack()
+        if pack is None:
+            return None
+        key = text.strip()
+        return pack.local_terms.get(key) or pack._terms_exact.get(key) or pack._entry_exact.get(key)
 
     def match_active(self, text, fuzzy_threshold=None):
         pack = self.get_active_pack()

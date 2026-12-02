@@ -5,6 +5,7 @@ import sys
 import json
 import copy
 import shutil
+from urllib.parse import urlsplit
 
 # ============================================================
 # 路径常量（同时兼容源码运行与 PyInstaller 打包后的单文件 Foxo.exe）
@@ -92,6 +93,7 @@ DEFAULT_CONFIG = {
     'youdao': {'appid': '', 'secret': ''},
     'deepl': {'api_key': ''},
     'mymemory': {'email': ''},
+    'glossary_miss_api': {'enabled': False, 'base_url': '', 'model': '', 'api_key': ''},
     'ai': {
         'base_url': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
         'api_key': '',
@@ -182,6 +184,26 @@ DEFAULT_CONFIG = {
 # ============================================================
 
 
+def backup_api_error(settings):
+    """Validate an enabled, independently configured Chat Completions provider."""
+    url = settings['base_url']
+    try:
+        parsed = urlsplit(url)
+        valid = (parsed.scheme in ('http', 'https') and parsed.hostname
+                 and parsed.username is None and parsed.password is None
+                 and not parsed.query and not parsed.fragment and not any(c.isspace() for c in url))
+        _ = parsed.port
+    except ValueError:
+        valid = False
+    if not valid:
+        return '请填写有效的备用 API 地址'
+    if not settings['model']:
+        return '请填写备用 API 模型名'
+    if not settings['api_key'] and parsed.hostname not in ('localhost', '127.0.0.1', '::1'):
+        return '请填写备用 API Key'
+    return ''
+
+
 def load_config():
     if os.path.exists(CONFIG_FILE):
         try:
@@ -195,6 +217,14 @@ def load_config():
                         merged[k] = v
                 for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update', 'first_run_completed'):
                     merged.pop(obsolete, None)
+                backup = merged.get('glossary_miss_api')
+                if not isinstance(backup, dict):
+                    backup = {}
+                merged['glossary_miss_api'] = {
+                    'enabled': backup.get('enabled') is True,
+                    **{k: backup[k].strip() if isinstance(backup.get(k), str) else ''
+                       for k in ('base_url', 'model', 'api_key')},
+                }
                 merged['ocr_engine'] = 'rapidocr_v5'
                 if merged.get('ocr_rec_variant') not in ('mobile', 'server'):
                     merged['ocr_rec_variant'] = 'mobile'
