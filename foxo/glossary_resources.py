@@ -2,8 +2,10 @@
 
 import hashlib
 import io
+import json
 import os
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlsplit
@@ -26,6 +28,22 @@ class ResourceError(ValueError):
     """Message safe to display without exposing credentials or signed URLs."""
 
 
+def response_chunks(response, deadline, limit):
+    size = 0
+    while time.monotonic() < deadline:
+        # A short socket read lets slow trickles reach the overall deadline check.
+        block = response.raw.read1(min(256 * 1024, limit - size + 1), decode_content=True)
+        if time.monotonic() >= deadline:
+            break
+        if not block:
+            return
+        size += len(block)
+        if size > limit:
+            raise ResourceError('更新数据超过大小上限。')
+        yield block
+    raise ResourceError('下载超时，请稍后重试。')
+
+
 def mirror_latest(settings, cdk, current_version=''):
     rid = settings.get('rid')
     if not isinstance(rid, str) or not rid.strip() or rid in ('.', '..') or '/' in rid:
@@ -36,8 +54,9 @@ def mirror_latest(settings, cdk, current_version=''):
     if current_version:
         params['current_version'] = current_version
     api = 'https://mirrorchyan.com/api/resources/' + quote(rid, safe='') + '/latest'
-    with requests.get(api, params=params, timeout=(5, 12), allow_redirects=False) as response:
-        body = response.json()
+    deadline = time.monotonic() + 30
+    with requests.get(api, params=params, timeout=(5, 12), stream=True, allow_redirects=False) as response:
+        body = json.loads(b''.join(response_chunks(response, deadline, 256 * 1024)))
         code = body.get('code') if isinstance(body, dict) else None
         if response.status_code != 200 or code != 0:
             errors = {
@@ -84,8 +103,9 @@ def open_download(url, timeout=(5, 15)):
 
 def _download(url, progress, limit):
     data = bytearray()
+    deadline = time.monotonic() + 300
     with open_download(url) as response:
-        for chunk in response.iter_content(65536):
+        for chunk in response_chunks(response, deadline, limit):
             data.extend(chunk)
             if len(data) > limit:
                 raise ResourceError('下载包超过大小上限。')

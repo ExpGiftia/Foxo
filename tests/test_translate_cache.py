@@ -134,6 +134,7 @@ class TranslateCacheTests(_IsolatedCacheMixin, unittest.TestCase):
 
 
 class CacheSettingsUiAndI18nTests(_IsolatedCacheMixin, unittest.TestCase):
+    @patch('foxo.i18n._current_lang', 'zh')
     def test_settings_panel_cache_ui_simple_and_pro_and_warning_dialog(self):
         from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication, QMessageBox

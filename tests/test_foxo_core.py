@@ -246,6 +246,10 @@ class TestUiLightThemeAndPopup(unittest.TestCase):
 
     def test_ai_settings_presets_above_api_key_and_editable_model_list(self):
         from unittest.mock import patch
+        locale = patch('foxo.i18n._current_lang', 'zh')
+        locale.start()
+        self.addCleanup(locale.stop)
+        from unittest.mock import patch
         from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication
         from foxo.config import config, AI_PRESETS

@@ -69,6 +69,15 @@ def tr(text, **kwargs):
 # ============================================================
 
 _TRANSLATIONS = {
+    "镜像未提供下载地址，请检查 CDK 或选择其他来源。": {"en": "The mirror did not return a download link. Check your CDK or select another source."},
+    "下载超时，请稍后重试。": {"en": "The download timed out. Please try again."},
+    "更新数据超过大小上限。": {"en": "The update response exceeds the size limit."},
+    "新版启动失败，已恢复并重新启动原版 Foxo。": {"en": "The update failed to start. The previous Foxo executable was restored and relaunched."},
+    "已恢复原版 Foxo.exe，请手动启动。": {"en": "The previous Foxo.exe was restored. Open it to restart."},
+    "新版启动超时，无法确认它已退出。请关闭 Foxo 后从 previous.exe 恢复。": {"en": "Startup timed out. Close Foxo before restoring previous.exe from .foxo-client-update."},
+    "无法恢复正在使用的 Foxo.exe。关闭程序后可从 previous.exe 恢复。": {"en": "Foxo.exe is still in use. Close it before restoring previous.exe from .foxo-client-update."},
+    "无法确认原进程已经退出，请关闭 Foxo 后重试。": {"en": "Could not confirm the previous process has exited. Close Foxo and try again."},
+    "替换失败，已恢复原版 Foxo.exe。": {"en": "Replacement failed. The previous Foxo.exe has been restored."},
     '词库已安装，下次启动使用新版。': {'en': 'Glossary installed. Restart to use it.'},
     '更新涉及的现有词库会备份，重启后使用新版。': {'en': 'Affected glossaries will be backed up. Restart to use the update.'},
     '可用版本 {version}': {'en': 'Available version {version}'},

@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,16 @@ from foxo.updates import check
 
 
 class GlossaryResourceTests(unittest.TestCase):
+    def test_slow_stream_and_oversized_metadata(self):
+        response = MagicMock()
+        response.raw.read1.return_value = b'x'
+        with patch.object(resources.time, 'monotonic', side_effect=[0, 1, 2, 3]):
+            with self.assertRaisesRegex(resources.ResourceError, '超时'):
+                list(resources.response_chunks(response, 3, 16))
+        response.raw.read1.return_value = b'123'
+        with self.assertRaisesRegex(resources.ResourceError, '上限'):
+            list(resources.response_chunks(response, float('inf'), 2))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -69,7 +80,7 @@ class GlossaryResourceTests(unittest.TestCase):
         reply = MagicMock()
         reply.__enter__.return_value = reply
         reply.status_code = status
-        reply.json.return_value = response
+        reply.raw.read1.side_effect = [json.dumps(response).encode(), b'']
         with patch.object(resources.requests, 'get', return_value=reply) as fetch:
             result = check(self.root, 'glossary', {'glossary_mirror': settings or {'rid': 'Demo'}}, cdk)
         return result, fetch.call_args

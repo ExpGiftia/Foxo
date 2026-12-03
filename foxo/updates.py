@@ -17,7 +17,7 @@ from urllib.parse import urljoin
 from packaging.version import InvalidVersion, Version
 
 from foxo import __version__
-from foxo.glossary_resources import ResourceError, mirror_latest, open_download
+from foxo.glossary_resources import ResourceError, mirror_latest, open_download, response_chunks
 
 
 @dataclass(frozen=True)
@@ -55,8 +55,9 @@ def from_catalog(location, kind):
         with location.open('rb') as stream:
             payload = stream.read(65537)
     else:
+        deadline = time.monotonic() + 30
         with open_download(location) as response:
-            payload = response.raw.read(65537, decode_content=True)
+            payload = b''.join(response_chunks(response, deadline, 65536))
     if len(payload) > 65536:
         raise ResourceError('发行清单过大。')
     item = json.loads(payload)[kind]
@@ -125,8 +126,9 @@ def download(release, destination, progress):
         with release.source.open('rb') as stream:
             copy(iter(lambda: stream.read(256 * 1024), b''))
     else:
+        deadline = time.monotonic() + 600
         with open_download(release.source) as response:
-            copy(response.iter_content(256 * 1024))
+            copy(response_chunks(response, deadline, limit))
     if not size or digest.hexdigest() != release.digest.lower():
         raise ResourceError('更新包校验失败，请重新检查版本。')
 
@@ -169,16 +171,24 @@ def file_hash(path):
         return digest.hexdigest()
 
 
-def start_client_update(app, staged, digest):
+def prepare_client_helper(app, helper):
     if not getattr(sys, 'frozen', False) or Path(sys.executable).resolve() != (app / 'Foxo.exe').resolve():
         raise ResourceError('请在便携版 Foxo.exe 中安装客户端更新。')
+    # Windows denies writes to a running image. Reserve the helper before publishing next.exe.
+    shutil.copyfile(sys.executable, helper)
+
+
+def start_client_update(app, staged, digest):
     with staged.open('rb') as f:
         if f.read(2) != b'MZ':
             raise ResourceError('客户端更新必须是独立的 Windows Foxo.exe。')
     helper = staged.parent / 'FoxoUpdater.exe'
-    shutil.copyfile(sys.executable, helper)
-    subprocess.Popen([str(helper), '--apply-client-update', str(os.getpid()), digest],
-                     env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'}, cwd=app)
+    try:
+        subprocess.Popen([str(helper), '--apply-client-update', str(os.getpid()), digest],
+                         env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'}, cwd=app)
+    except OSError:
+        staged.unlink(missing_ok=True)
+        raise
 
 
 def run_helper(parent_pid, digest):
@@ -190,6 +200,8 @@ def run_helper(parent_pid, digest):
     k = ctypes.WinDLL('kernel32', use_last_error=True)
     k.OpenProcess.restype = wintypes.HANDLE
     handle = k.OpenProcess(0x00100000, False, int(parent_pid))
+    if not handle and ctypes.get_last_error() != 87:  # An exited PID is no longer present.
+        raise ResourceError('无法确认原进程已经退出，请关闭 Foxo 后重试。')
     if handle:
         try:
             if k.WaitForSingleObject(wintypes.HANDLE(handle), 90000) != 0:
@@ -199,8 +211,108 @@ def run_helper(parent_pid, digest):
     app = helper.parent.parent
     from foxo.glossary_update import update_lock
     with update_lock(helper.parent):
-        target = replace_client(app, helper.parent / 'next.exe', digest)
-    subprocess.Popen([str(target)], cwd=app, env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'})
+        with tempfile.TemporaryDirectory(prefix='startup-', dir=helper.parent, ignore_cleanup_errors=True) as temp:
+            target = replace_client(app, helper.parent / 'next.exe', digest)
+            restart_replacement(target, helper.parent / 'previous.exe', digest, Path(temp))
+
+
+def mark_update_startup(app, stage):
+    token = os.environ.get('FOXO_UPDATE_STARTUP', '')
+    if re.fullmatch(r'startup-[a-z0-9_]{8,32}', token):
+        receipt = app / '.foxo-client-update' / token
+        try:
+            (receipt / stage).touch()
+        except FileNotFoundError:
+            pass  # The helper already finished or was closed.
+
+
+def legacy_window_ready(target):
+    """Older builds can report readiness only through their visible Windows GUI."""
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.WinDLL('user32')
+    kernel = ctypes.WinDLL('kernel32')
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    found = False
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        nonlocal found
+        hwnd = wintypes.HWND(hwnd)
+        if not user.IsWindowVisible(hwnd):
+            return True
+        title = ctypes.create_unicode_buffer(128)
+        user.GetWindowTextW(hwnd, title, len(title))
+        if title.value not in ('Foxo', 'Foxo · 安装日中词库'):
+            return True
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        handle = kernel.OpenProcess(0x1000, False, pid.value)
+        if handle:
+            handle = wintypes.HANDLE(handle)
+            try:
+                path = ctypes.create_unicode_buffer(32768)
+                size = wintypes.DWORD(len(path))
+                if (kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
+                        and Path(path.value) == target):
+                    found = bool(user.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 250, None))
+            finally:
+                kernel.CloseHandle(handle)
+        return not found
+
+    user.EnumWindows(visit, 0)
+    return found
+
+
+def restart_replacement(target, backup, digest, receipt, timeout=90):
+    """Restore the previous binary if Windows rejects the image or startup crashes."""
+    args = [str(target)]
+    env = {**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'}
+    try:
+        child = subprocess.Popen(args, cwd=target.parent, env={**env, 'FOXO_UPDATE_STARTUP': receipt.name})
+    except OSError:
+        child = None
+    if child is not None:
+        deadline = time.monotonic() + timeout
+        next_window_check = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if (receipt / 'ready').is_file():
+                return
+            if child.poll() is not None:
+                break
+            if time.monotonic() >= next_window_check and not (receipt / 'starting').is_file():
+                if legacy_window_ready(target):
+                    return
+                next_window_check = time.monotonic() + 2
+            time.sleep(0.2)
+        if child.poll() is None:
+            if (receipt / 'ready').is_file() or (
+                    not (receipt / 'starting').is_file() and legacy_window_ready(target)):
+                return
+            killer = Path(os.environ['SystemRoot']) / 'System32' / 'taskkill.exe'
+            try:
+                subprocess.run([str(killer), '/PID', str(child.pid), '/T', '/F'], timeout=10,
+                               creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True)
+                child.wait(timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                raise ResourceError('新版启动超时，无法确认它已退出。请关闭 Foxo 后从 previous.exe 恢复。') from None
+        elif child.returncode == 0 and not (receipt / 'starting').is_file():
+            return
+    if file_hash(target) != digest:
+        raise ResourceError('程序文件已变化，旧版备份保存在 previous.exe。')
+    for attempt in range(20):
+        try:
+            os.replace(backup, target)
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise ResourceError('无法恢复正在使用的 Foxo.exe。关闭程序后可从 previous.exe 恢复。') from None
+            time.sleep(0.25)
+    try:
+        subprocess.Popen(args, cwd=target.parent, env=env)
+    except OSError:
+        raise ResourceError('已恢复原版 Foxo.exe，请手动启动。') from None
+    raise ResourceError('新版启动失败，已恢复并重新启动原版 Foxo。')
 
 
 def replace_client(app, staged, digest, attempts=120):
@@ -211,6 +323,7 @@ def replace_client(app, staged, digest, attempts=120):
             and staged.name == 'next.exe' and file_hash(staged) == digest):
         raise ResourceError('待安装客户端校验失败。')
     backup = staged.parent / 'previous.exe'
+    original = file_hash(target)
     # ReplaceFileW makes replacement and backup one filesystem operation.
     replace = ctypes.WinDLL('kernel32', use_last_error=True).ReplaceFileW
     replace.argtypes = [ctypes.c_wchar_p] * 3 + [ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p]
@@ -218,7 +331,12 @@ def replace_client(app, staged, digest, attempts=120):
         if replace(str(target), str(staged), str(backup), 0, None, None):
             return target
         error = ctypes.get_last_error()
+        # ReplaceFileW can move the original to the backup before its final rename fails.
+        if not target.exists() and backup.is_file() and file_hash(backup) == original:
+            os.replace(backup, target)
+            raise ResourceError('替换失败，已恢复原版 Foxo.exe。')
         if error not in (5, 32, 33, 1175, 1176):
             raise ctypes.WinError(error)
-        time.sleep(0.5)
+        if _ + 1 < attempts:
+            time.sleep(0.5)
     raise ResourceError('Foxo.exe 仍被占用，原版本已保留。')

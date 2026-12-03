@@ -1,4 +1,6 @@
 import hashlib
+import subprocess
+import sys
 import time
 import tempfile
 import unittest
@@ -14,10 +16,37 @@ from foxo.config import config
 from foxo.glossary_resources import ResourceError
 from foxo.ui.settings_window import SettingsPanel
 from foxo.ui.update_window import UpdateWindow
-from foxo.updates import check, stage_client
+from foxo.updates import check, file_hash, restart_replacement, stage_client
 
 
 class MirrorClientTests(unittest.TestCase):
+    def test_failed_start_restores_previous_executable(self):
+        for failure in ('rejected', 'crashed', 'hung', 'before_entry'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                target, backup, receipt = root / 'Foxo.exe', root / 'previous.exe', root / 'startup-12345678'
+                target.write_bytes(b'MZ-broken')
+                backup.write_bytes(b'previous')
+                receipt.mkdir()
+                real_popen = subprocess.Popen
+                launches = []
+                def launch(args, **kwargs):
+                    if args[0] != str(target):
+                        return real_popen(args, **kwargs)
+                    launches.append(target.read_bytes())
+                    if len(launches) == 2:
+                        return
+                    if failure == 'rejected':
+                        raise OSError('fixture: invalid executable')
+                    if failure != 'before_entry':
+                        (receipt / 'starting').touch()
+                    cmd = 'raise SystemExit(22)' if failure == 'crashed' else 'import time;time.sleep(30)'
+                    return real_popen([sys.executable, '-c', cmd])
+                with patch('subprocess.Popen', side_effect=launch), self.assertRaisesRegex(ResourceError, '已恢复'):
+                    restart_replacement(target, backup, file_hash(target), receipt, timeout=0.6)
+                self.assertEqual(launches, [b'MZ-broken', b'previous'])
+                self.assertEqual(target.read_bytes(), b'previous')
+
     def test_settings_and_dialog(self):
         app = QApplication.instance() or QApplication([])
         with patch.dict(config, client_update_source='github'), patch('foxo.ui.settings_window.save_config'):
@@ -74,7 +103,9 @@ class MirrorClientTests(unittest.TestCase):
                 finish(dialog)
                 self.assertEqual(api.call_args.args[1], '')
                 self.assertTrue(dialog.controls[-1].isEnabled())
-                with patch('sys.frozen', True, create=True):
+                exe = root / 'Foxo.exe'
+                exe.write_bytes(b'MZ-old')
+                with patch('sys.frozen', True, create=True), patch('sys.executable', str(exe)):
                     dialog.apply()
                     finish(dialog)
                 self.assertTrue(dialog.restart)

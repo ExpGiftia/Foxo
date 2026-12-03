@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 from foxo.i18n import tr
 from foxo.glossary_resources import ResourceError
 from foxo.glossary_update import install_update, safe_path, update_lock
-from foxo.updates import check, download, local_version, start_client_update, stage_client
+from foxo.updates import check, download, local_version, prepare_client_helper, start_client_update, stage_client
 
 
 class UpdateWindow(QDialog):
@@ -140,12 +140,17 @@ class UpdateWindow(QDialog):
         def work():
             try:
                 release = check(self.app_dir, kind, self.settings, key, catalog, full)
+                if self.cancel.is_set():
+                    return
+                if applying and release is not None and release.source is None:
+                    raise ResourceError(tr('镜像未提供下载地址，请检查 CDK 或选择其他来源。'))
                 if not applying or release is None or release.source is None:
                     self.events.put(('offer', release))
                     return
-                if expected is None or release.version != expected.version:
+                if (expected is None or release.version != expected.version
+                        or (expected.digest and release.digest.lower() != expected.digest.lower())):
                     raise ResourceError(tr('发布版本已变化，请重新检查后确认安装。'))
-                with tempfile.TemporaryDirectory(dir=self.app_dir) as scratch:
+                with tempfile.TemporaryDirectory(dir=self.app_dir, ignore_cleanup_errors=True) as scratch:
                     payload = Path(scratch) / 'payload'
                     download(release, payload, progress)
                     with self.commit_lock:
@@ -157,12 +162,13 @@ class UpdateWindow(QDialog):
                     else:
                         state = safe_path(self.app_dir, '.foxo-client-update')
                         with update_lock(state):
+                            prepare_client_helper(self.app_dir, safe_path(state, 'FoxoUpdater.exe'))
                             dest = safe_path(state, 'next.exe')
                             digest = stage_client(payload, dest)
                             start_client_update(self.app_dir, dest, digest)
                 self.events.put(('installed', kind))
             except ResourceError as exc:
-                self.events.put(('error', str(exc)))
+                self.events.put(('error', tr(str(exc))))
             except Exception:
                 self.events.put(('error', tr('更新未完成。请检查网络、发行清单和目录权限，可重选本地清单或直连源。')))
         Thread(target=work, daemon=True).start()

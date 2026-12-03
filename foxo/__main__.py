@@ -18,19 +18,26 @@ def _set_windows_app_id(app_id='Foxo.OverlayTranslator'):
 
 def main():
     _set_windows_app_id()
+    from foxo.updates import mark_update_startup
+    root = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
+    if not getattr(sys, 'frozen', False):
+        root = root.parent
+    mark_update_startup(root, 'starting')
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QMessageBox
     app = QApplication(sys.argv)
     if len(sys.argv) == 4 and sys.argv[1] == '--apply-client-update':
         from foxo.updates import run_helper
+        from foxo.glossary_resources import ResourceError
         try:
             run_helper(sys.argv[2], sys.argv[3])
+        except ResourceError as exc:
+            from foxo.i18n import tr
+            QMessageBox.warning(None, 'Foxo', tr(str(exc)))
         except Exception:
             QMessageBox.warning(None, 'Foxo', '客户端替换未完成。请检查 Foxo.exe 和 .foxo-client-update 中的备份。')
         return
     from foxo.glossary_update import recover
-    root = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
-    if not getattr(sys, 'frozen', False):
-        root = root.parent
     try:
         recover(root / 'data')
     except Exception:
@@ -51,15 +58,16 @@ def main():
         mirror = config.get('glossary_mirror')
         setup = GlossarySetup(data, config.get('glossary_resource_url', ''),
                               mirror if isinstance(mirror, dict) else {})
+        QTimer.singleShot(0, lambda: mark_update_startup(root, 'ready'))
         if not setup.exec():
             return
         game_dict.update(load_game_dict())
     from foxo.ui.settings_window import SettingsWindow
     window = SettingsWindow()
     window.show()
+    QTimer.singleShot(0, lambda: mark_update_startup(root, 'ready'))
     window.check_updates_on_start()
     if getattr(sys, 'frozen', False):
-        from PySide6.QtCore import QTimer
         def cleanup_helper():
             try:
                 helper = root / '.foxo-client-update' / 'FoxoUpdater.exe'
