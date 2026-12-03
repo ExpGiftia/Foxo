@@ -78,7 +78,7 @@ def download_v5_rec_model(dest_dir=None, progress_cb=None, cancel_event=None, ti
     directory = Path(folder)
     directory.mkdir(parents=True, exist_ok=True)
     if model.archive:
-        url = 'https://github.com/ExpGiftia/Foxo/releases/download/ocr-ja-ui-v1/' + model.archive
+        url = 'https://github.com/ExpGiftia/Foxo/releases/download/v0.4.0/' + model.archive
     else:
         url = f'{REC_BASE_URL}/{model.download_series}/rec/{model.filename}'
 

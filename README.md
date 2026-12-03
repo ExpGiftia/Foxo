@@ -12,12 +12,12 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Version-v0.2.1-B55E31?style=flat-square&labelColor=292524" alt="Version v0.2.1">
+<img src="https://img.shields.io/badge/Version-v0.4.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.4.0">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
 
 </div>
 
-**Windows x64 下载** · 解压便携 ZIP 后运行 `Foxo.exe`。离线首装可提前把日中词库 ZIP 放到程序旁。[正式版下载](https://github.com/ExpGiftia/Foxo/releases/latest)
+**Windows x64 下载** · 解压便携 ZIP 后运行 `Foxo.exe`。完整包内含日中词库和两款日文 OCR 模型，可离线切换。[正式版下载](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 > **零注入、反作弊安全的 Windows PC 游戏实时原地覆盖翻译工具**
 >
@@ -116,7 +116,7 @@ python -m foxo
 
 ### 日文菜单 OCR
 
-便携 ZIP 附带默认的 **PP-OCRv6 medium 日文专项**。在 **设置 → 性能** 可切换 **PP-OCRv5 server 日文专项** 做对比，也可选用纯 CPU 的 **PP-OCRv6 small**，或沿用原版 v5 mobile/server。v0.2.0 的模型选择会保留。点击下载后，Foxo 校验 SHA-256 并把模型放入 `models/ocr/`；专项包还会在解压前校验整个 ZIP。[日文专项模型下载](https://github.com/ExpGiftia/Foxo/releases/tag/ocr-ja-ui-v1)
+便携 ZIP 内含 **PP-OCRv6 medium 日文专项**（默认）和 **PP-OCRv5 server 日文专项** 两款模型。在 **设置 → 性能** 可切换 **PP-OCRv5 server 日文专项** 做对比，也可选用纯 CPU 的 **PP-OCRv6 small**，或沿用原版 v5 mobile/server。v0.2.0 的模型选择会保留。点击下载后，Foxo 校验 SHA-256 并把模型放入 `models/ocr/`；专项包还会在解压前校验整个 ZIP。[日文专项模型下载](https://github.com/ExpGiftia/Foxo/releases/tag/v0.4.0)
 
 本地 OCR 支持 CPU 和 DirectML。默认翻译源 MyMemory 会收到需要联网翻译的识别文字。在线 OCR 默认关闭。启用后，按 F8 或点击托盘的手动刷新，会把捕获区域的一张截图发给所选的 Google Vision 或自建百度中转，截图可能包含遮挡窗口。复核凭据仅用于当前会话。[百度中转配置](deploy/baidu_ocr/README.md)
 
@@ -147,7 +147,9 @@ python -m foxo
 
 Mirror 酱为客户端和词库分别使用 `client_mirror` 和 `glossary_mirror`。只填写官方分配的参数。在 **设置 → 软件更新** 中选择 GitHub Releases 或 Mirror 酱。镜像可免费查版本，下载需填写个人 CDK，仅本次运行使用。GitHub 提供独立 EXE，国内镜像提供 Windows x64 完整便携包。校验后只提取其中的 Foxo.exe，确认后退出、替换并重启，旧 EXE 保存在 `.foxo-client-update/previous.exe`。现有配置、模型和词库继续可用。词库可请求全量或增量，支持增删改；程序验证 SHA-256 与 JSON 结构，并在 `data/.foxo-updates/previous.zip` 保留本次被替换的文件（包括自定义修改）。重启后使用新词库，安装意外中断时下次启动会恢复。
 
-本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.2.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
+若更新后的客户端无法启动，更新助手会尝试恢复并重新打开原版。若程序文件被占用，请先关闭 Foxo，再按提示使用备份恢复。
+
+本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.4.0 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
 
 ### 本地词库与备用翻译
 

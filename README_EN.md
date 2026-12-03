@@ -12,12 +12,12 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Version-v0.2.1-B55E31?style=flat-square&labelColor=292524" alt="Version v0.2.1">
+<img src="https://img.shields.io/badge/Version-v0.4.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.4.0">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
 
 </div>
 
-**Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. For offline glossary setup, place the glossary ZIP beside the executable before starting. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
+**Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. The portable ZIP includes the glossary and both Japanese OCR models for offline use. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 > **Anti-cheat safe, zero-injection real-time in-place OCR overlay translator for PC games (Windows).**
 >
@@ -116,7 +116,7 @@ python -m foxo
 
 ### Japanese menu OCR
 
-The portable ZIP includes the **PP-OCRv6 medium Japanese UI** recognizer. Under **Settings → Performance**, select the specialized **PP-OCRv5 server Japanese UI** for comparison, **PP-OCRv6 small** for CPU-only use, or the original v5 mobile/server. Existing model selections carry over from v0.2.0. Foxo downloads missing weights on request, verifies their SHA-256 and stores them in `models/ocr/`. The specialized model archives are verified before extraction. [Japanese UI model packages](https://github.com/ExpGiftia/Foxo/releases/tag/ocr-ja-ui-v1)
+The portable ZIP includes both Japanese UI models, **PP-OCRv6 medium** (the default) and **PP-OCRv5 server**. Under **Settings → Performance**, select the specialized **PP-OCRv5 server Japanese UI** for comparison, **PP-OCRv6 small** for CPU-only use, or the original v5 mobile/server. Existing model selections carry over from v0.2.0. Foxo downloads missing weights on request, verifies their SHA-256 and stores them in `models/ocr/`. The specialized model archives are verified before extraction. [Japanese UI model packages](https://github.com/ExpGiftia/Foxo/releases/tag/v0.4.0)
 
 Local OCR works on CPU or supported DirectML adapters. The default translation provider, MyMemory, receives recognized text for glossary misses. Online OCR is off by default. If enabled, F8 or a manual tray refresh sends a screenshot of the captured area, including overlapping windows, to Google Vision or your configured Baidu relay. These credentials stay in memory for the session. [Baidu relay setup](deploy/baidu_ocr/README.md)
 
@@ -145,9 +145,11 @@ Foxo supports base terms, description templates and user dictionaries. Installed
 
 Choose **检查更新** (Check for updates) in the main window and select the executable or the glossary. Select the publisher's local `releases.json`, or set `update_catalog_url` to an HTTPS catalog hosted alongside its two files. Use a catalog from a publisher you trust. When a source is configured, the client checks versions in the background at startup. Disable this in the update window if desired. Downloads start after confirmation.
 
-Configure the officially assigned MirrorChyan details separately in `client_mirror` and `glossary_mirror`. Open **Settings → Software updates** to choose GitHub Releases or MirrorChyan. Version checks are free. Mirror downloads require your own CDK for the current session. Foxo verifies the direct executable or portable Windows x64 archive, stages only `Foxo.exe`, exit the running client, replace it, and restart. The previous executable is kept at `.foxo-client-update/previous.exe`. Settings, models and dictionaries are preserved. Glossary updates accept full or incremental ZIPs including removals. The installer checks SHA-256 and validates the JSON, backs up files it replaces (including edits) to `data/.foxo-updates/previous.zip`, and recovers interrupted transactions on startup. Restart to use an updated glossary.
+Configure the officially assigned MirrorChyan details separately in `client_mirror` and `glossary_mirror`. Open **Settings → Software updates** to choose GitHub Releases or MirrorChyan. Version checks are free. Mirror downloads require your own CDK for the current session. Foxo verifies the direct executable or portable Windows x64 archive, stages only `Foxo.exe`, closes the running client, replaces the executable and restarts Foxo. The previous executable is kept at `.foxo-client-update/previous.exe`. Settings, models and dictionaries are preserved. Glossary updates accept full or incremental ZIPs including removals. The installer checks SHA-256 and validates the JSON, backs up files it replaces (including edits) to `data/.foxo-updates/previous.zip`, and recovers interrupted transactions on startup. Restart to use an updated glossary.
 
-To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.2.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
+If the new client fails to start, the updater attempts to restore and reopen the previous version. If a file is in use, close Foxo and follow the recovery prompt.
+
+To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.4.0 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
 
 ### Local glossary and backup translation
 
