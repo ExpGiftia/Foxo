@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
+from zipfile import ZipFile
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urljoin
@@ -68,6 +70,10 @@ def from_catalog(location, kind):
 def check(app, kind, settings, cdk='', catalog=None, full=False):
     current = local_version(app, kind)
     mirror = settings.get(kind + '_mirror') or {}
+    if kind == 'client' and settings.get('client_update_source') == 'github':
+        mirror = {}
+    elif kind == 'client' and settings.get('client_update_source') == 'mirror' and not mirror.get('rid'):
+        mirror = {'rid': 'Foxo', 'os': 'win', 'arch': 'x64', 'channel': 'stable'}
     fallback = catalog or settings.get('update_catalog_url')
     if catalog or not mirror.get('rid'):
         if not fallback:
@@ -79,13 +85,15 @@ def check(app, kind, settings, cdk='', catalog=None, full=False):
         target = info['version_name']
         if version(target) <= version(current):
             return None
+        if kind == 'client' and not cdk:
+            return Release(kind, target, info.get('release_note', ''), None, '')
         if info.get('url'):
             mode = info.get('update_type', 'full')
             if mode not in ('incremental', 'full') or (mode == 'incremental' and not base):
                 raise ResourceError('返回的更新类型不适用于当前安装。')
             release = Release(kind, target, info.get('release_note', ''), info['url'],
                               info.get('sha256', ''), mode, current)
-        elif fallback:
+        elif fallback and kind != 'client':
             release = from_catalog(fallback, kind)
             if version(release.version) != version(target):
                 raise ResourceError('直连源尚未提供镜像列出的版本。')
@@ -121,6 +129,36 @@ def download(release, destination, progress):
             copy(response.iter_content(256 * 1024))
     if not size or digest.hexdigest() != release.digest.lower():
         raise ResourceError('更新包校验失败，请重新检查版本。')
+
+
+def stage_client(payload, destination):
+    """Copy only the executable from a verified portable package or direct download."""
+    with payload.open('rb') as stream:
+        magic = stream.read(2)
+    if magic == b'MZ':
+        digest = file_hash(payload)
+        os.replace(payload, destination)
+        return digest
+    with ZipFile(payload) as archive:
+        clients = [item for item in archive.infolist() if re.fullmatch(
+            r'(?:Foxo-[A-Za-z0-9._-]+/)?Foxo\.exe', item.filename, re.IGNORECASE)]
+        if len(clients) != 1 or not 2 < clients[0].file_size <= 384 * 1024**2:
+            raise ResourceError('便携包缺少唯一有效的 Foxo.exe。')
+        with archive.open(clients[0]) as stream, tempfile.NamedTemporaryFile(
+                dir=destination.parent, delete=False) as out:
+            temp = Path(out.name)
+            try:
+                if stream.read(2) != b'MZ':
+                    raise ResourceError('便携包中的 Foxo.exe 无效。')
+                out.write(b'MZ')
+                shutil.copyfileobj(stream, out)
+                out.close()
+                digest = file_hash(temp)
+                os.replace(temp, destination)
+            finally:
+                out.close()
+                temp.unlink(missing_ok=True)
+    return digest
 
 
 def file_hash(path):

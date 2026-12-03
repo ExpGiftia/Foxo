@@ -58,8 +58,9 @@ AI_PRESETS = [
 # ============================================================
 
 DEFAULT_CONFIG = {
-    'glossary_resource_url': 'https://github.com/ExpGiftia/Foxo/releases/download/v0.2.1/Foxo-ja-zh-CN-v2.zip',
+    'glossary_resource_url': 'https://github.com/ExpGiftia/Foxo/releases/latest/download/Foxo-ja-zh-CN-v2.zip',
     'glossary_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
+    'client_update_source': 'github',
     'client_mirror': {'rid': '', 'os': '', 'arch': '', 'channel': ''},
     'update_catalog_url': 'https://github.com/ExpGiftia/Foxo/releases/latest/download/releases.json',
     'check_updates_on_start': True,
@@ -204,6 +205,11 @@ def load_config():
                     options = options if isinstance(options, dict) else {}
                     merged[section] = {k: options[k].strip() if isinstance(options.get(k), str) else ''
                                        for k in DEFAULT_CONFIG[section]}
+                if 'client_update_source' not in cfg and merged['client_mirror']['rid']:
+                    merged['client_update_source'] = 'mirror'
+                old_url = 'https://github.com/ExpGiftia/Foxo/releases/download/v0.2.1/Foxo-ja-zh-CN-v2.zip'
+                if merged['glossary_resource_url'] == old_url:
+                    merged['glossary_resource_url'] = DEFAULT_CONFIG['glossary_resource_url']
                 backup = merged.get('glossary_miss_api')
                 if not isinstance(backup, dict):
                     backup = {}

@@ -672,11 +672,13 @@ class _OcrModelDownloadThread(QThread):
 
 
 class SettingsPanel(QFrame):
+    update_requested = Signal()
 
     def __init__(self, parent=None, on_back=None, logo_icon=None):
         super().__init__(parent)
         self._on_back_callback = on_back
         self._logo_icon = logo_icon
+        self.update_cdk = ''
         self.cloud_ocr_key = ''
         self.baidu_relay_token = ''
         self._model_fetch_thread = None
@@ -861,6 +863,7 @@ class SettingsPanel(QFrame):
             ('provider', tr('翻译源')),
             ('ui', tr('界面')),
             ('perf', tr('性能')),
+            ('update', tr('软件更新')),
         ]:
             btn = AnimatedNavButton(key, text)
             btn.set_external_indicator(True)
@@ -1040,6 +1043,9 @@ class SettingsPanel(QFrame):
         if tab_key == 'provider':
             self.tab_title.setText(tr('翻译源'))
             self._build_provider_tab()
+        elif tab_key == 'update':
+            self.tab_title.setText(tr('软件更新'))
+            self._build_update_tab()
         elif tab_key == 'perf':
             self.tab_title.setText(tr('性能'))
             self._build_perf_tab()
@@ -1060,6 +1066,33 @@ class SettingsPanel(QFrame):
     def _make_card(self):
         """创建统一风格的自绘暖瓷白动效卡片"""
         return AnimatedSettingCard()
+
+    def _build_update_tab(self):
+        card = self._make_card()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+        layout.addWidget(QLabel(tr('软件下载源')))
+        source = QComboBox()
+        source.addItem('GitHub Releases', 'github')
+        source.addItem(tr('Mirror 酱（国内镜像）'), 'mirror')
+        source.setCurrentIndex(int(config.get('client_update_source') == 'mirror'))
+        layout.addWidget(source)
+        key = QLineEdit(self.update_cdk)
+        key.setEchoMode(QLineEdit.Password)
+        key.setPlaceholderText(tr('下载需要个人 CDK，仅本次运行使用'))
+        key.textChanged.connect(lambda value: setattr(self, 'update_cdk', value.strip()))
+        key.setVisible(source.currentData() == 'mirror')
+        layout.addWidget(key)
+        def select_source():
+            config['client_update_source'] = source.currentData()
+            save_config(config)
+            key.setVisible(source.currentData() == 'mirror')
+        source.currentIndexChanged.connect(select_source)
+        launch = AnimatedSecondaryButton(tr('检查更新'), variant='outline', radius=10)
+        launch.clicked.connect(self.update_requested.emit)
+        layout.addWidget(launch)
+        self.content_container.addWidget(card)
 
     def _build_provider_tab(self):
         c = self.content_container
@@ -2813,6 +2846,7 @@ class SettingsPanel(QFrame):
         # 2. 清空 config 到纯默认值
         import copy
         defaults = copy.deepcopy(DEFAULT_CONFIG)
+        self.update_cdk = ''
         config.clear()
         config.update(defaults)
         save_config(config)
@@ -3228,6 +3262,7 @@ class SettingsWindow(QWidget):
 
         # ========== 设置面板（叠加层，严丝合缝贴合容器内框保留外投影） ==========
         self.settings_panel = SettingsPanel(container, on_back=self._hide_settings, logo_icon=self.logo_icon_tight)
+        self.settings_panel.update_requested.connect(self._open_updates)
         self.settings_panel.setGeometry(self._panel_rect_for_size(self.width(), self.height()))
         self.settings_panel.hide()
 
@@ -3614,7 +3649,7 @@ class SettingsWindow(QWidget):
         from pathlib import Path
         from foxo.config import APP_DIR
         from foxo.ui.update_window import UpdateWindow
-        dialog = UpdateWindow(Path(APP_DIR), config, self)
+        dialog = UpdateWindow(Path(APP_DIR), config, self, self.settings_panel.update_cdk)
         dialog.exec()
         if dialog.restart:
             self.close()

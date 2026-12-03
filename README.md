@@ -137,7 +137,7 @@ python -m foxo
 
 可跳过词库安装并使用已配置的翻译服务，也可导入自建词库。
 
-发行者可在 `config.json` 填写 `glossary_resource_url` 作为完整包的 HTTPS 直链。使用 Mirror 酱时，在 `glossary_mirror` 配置官方分配的 `rid`，并仅填写官方指定的 `os`、`arch` 和 `channel`。正式版默认从 GitHub Releases 下载，Mirror 酱 RID 待分配。首次安装请求全量包，CDK 可留空，仅在本次运行使用；镜像未返回下载地址时，可回退到已配置的直链或选用本地 ZIP。下载请求不含截图或识别文字。[Mirror 酱接入文档](https://github.com/MirrorChyan/docs/blob/main/Integration.md)
+发行者可在 `config.json` 填写 `glossary_resource_url` 作为完整包的 HTTPS 直链。使用 Mirror 酱时，在 `glossary_mirror` 配置官方分配的 `rid`，并仅填写官方指定的 `os`、`arch` 和 `channel`。正式版默认从 GitHub Releases 下载，Foxo 使用 RID `Foxo`。首次安装请求全量包，CDK 可留空，仅在本次运行使用；镜像未返回下载地址时，可回退到已配置的直链或选用本地 ZIP。下载请求不含截图或识别文字。[Mirror 酱接入文档](https://github.com/MirrorChyan/docs/blob/main/Integration.md)
 
 支持基础术语、描述模板及用户自建词库。词库以紧凑 UTF-8 JSON 保存，安装后可以编辑。下载的压缩包不会额外缓存在磁盘。
 
@@ -145,7 +145,7 @@ python -m foxo
 
 在主窗口点 **检查更新**，选择“Foxo.exe”或“日中词库”。可以选发行者提供的本地 `releases.json`。在线发行可把同一清单与两个文件放在同一 HTTPS 目录，在 `config.json` 设置 `update_catalog_url`。只从自己信任的发行者取得清单。配置了更新源后，启动时后台检查版本，有更新会改变按钮文字。可在更新窗口关闭此检查。用户确认安装后才下载文件。
 
-Mirror 酱为客户端和词库分别使用 `client_mirror` 和 `glossary_mirror`。只填写官方分配的参数。客户端请求完整的 `Foxo.exe`，确认后退出、替换并重启，旧 EXE 保存在 `.foxo-client-update/previous.exe`。现有配置、模型和词库继续可用。词库可请求全量或增量，支持增删改；程序验证 SHA-256 与 JSON 结构，并在 `data/.foxo-updates/previous.zip` 保留本次被替换的文件（包括自定义修改）。重启后使用新词库，安装意外中断时下次启动会恢复。
+Mirror 酱为客户端和词库分别使用 `client_mirror` 和 `glossary_mirror`。只填写官方分配的参数。在 **设置 → 软件更新** 中选择 GitHub Releases 或 Mirror 酱。镜像可免费查版本，下载需填写个人 CDK，仅本次运行使用。GitHub 提供独立 EXE，国内镜像提供 Windows x64 完整便携包。校验后只提取其中的 Foxo.exe，确认后退出、替换并重启，旧 EXE 保存在 `.foxo-client-update/previous.exe`。现有配置、模型和词库继续可用。词库可请求全量或增量，支持增删改；程序验证 SHA-256 与 JSON 结构，并在 `data/.foxo-updates/previous.zip` 保留本次被替换的文件（包括自定义修改）。重启后使用新词库，安装意外中断时下次启动会恢复。
 
 本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.2.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
 
