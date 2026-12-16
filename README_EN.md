@@ -12,12 +12,12 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Release-v0.6.1-B55E31?style=flat-square&labelColor=292524" alt="Release v0.6.1">
+<img src="https://img.shields.io/badge/Release-v0.6.2-B55E31?style=flat-square&labelColor=292524" alt="Release v0.6.2">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>
 
-**Release v0.6.1** adds Android, WGC window capture, the Light Apricot theme and local logging. F10 clipboard translation is off by default. When enabled, text without a glossary match is sent to the configured AI service. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
+**Release v0.6.2** adds Android, WGC window capture, the Light Apricot theme and local logging. F10 clipboard translation is off by default. When enabled, text without a glossary match is sent to the configured AI service. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
 
 **Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. The portable ZIP includes the glossary and both Japanese OCR models for offline use. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
 
@@ -151,7 +151,7 @@ Configure the officially assigned MirrorChyan details separately in `client_mirr
 
 If the new client fails to start, the updater attempts to restore and reopen the previous version. If a file is in use, close Foxo and follow the recovery prompt.
 
-To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.6.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
+To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.6.2 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
 
 ### Local glossary and backup translation
 

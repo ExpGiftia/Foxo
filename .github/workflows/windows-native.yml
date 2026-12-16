@@ -52,6 +52,7 @@ jobs:
           $client = Start-Process dist/Foxo.exe -ArgumentList '--build-smoke-test' -PassThru
           if (!$client.WaitForExit(120000)) { $client.Kill($true); throw 'Startup timeout' }
           if ($client.ExitCode -ne 0) { if (Test-Path startup-error.txt) { Get-Content startup-error.txt }; throw "Startup failed: $($client.ExitCode)" }
+          if ((Get-Content smoke-version.txt -Raw) -ne $env:FOXO_VERSION) { throw 'Client version mismatch' }
           New-Item -ItemType Directory package
           Copy-Item dist/Foxo.exe,LICENSE,NOTICE -Destination package
           git archive --format=zip --output=dictionaries.zip HEAD data

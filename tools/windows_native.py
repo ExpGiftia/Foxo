@@ -26,6 +26,8 @@ def launch():
                 raise FileNotFoundError(asset)
         if Path(APP_DIR).resolve() != Path(sys.argv[0]).resolve().parent:
             raise RuntimeError('Invalid application directory')
+        from foxo import __version__
+        Path('smoke-version.txt').write_text(__version__, encoding='utf-8')
         return
 
     from foxo.__main__ import main
