@@ -1,0 +1,36 @@
+"""Entry point for the Windows Nuitka onefile build."""
+import sys
+from pathlib import Path
+
+
+def launch():
+    if '__compiled__' in globals():
+        # The updater must copy the outer executable, not the extracted payload.
+        sys.frozen = True
+        sys.executable = str(Path(sys.argv[0]).resolve())
+        sys._MEIPASS = str(Path(__file__).resolve().parent)
+
+    if sys.argv[1:] == ['--build-smoke-test']:
+        from PySide6.QtWidgets import QApplication
+        from foxo.config import APP_DIR, BUNDLE_DIR
+        from foxo.ui.settings_window import SettingsWindow
+        from foxo.ui.widgets import apply_light_theme
+        import cv2
+        import onnxruntime
+        from rapidocr_onnxruntime import RapidOCR
+
+        app = QApplication([])
+        apply_light_theme(app)
+        for asset in ('assets/logo.png', 'LICENSE', 'NOTICE'):
+            if not (Path(BUNDLE_DIR) / asset).is_file():
+                raise FileNotFoundError(asset)
+        if Path(APP_DIR).resolve() != Path(sys.argv[0]).resolve().parent:
+            raise RuntimeError('Invalid application directory')
+        return
+
+    from foxo.__main__ import main
+    main()
+
+
+if __name__ == '__main__':
+    launch()
