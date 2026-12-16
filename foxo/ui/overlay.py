@@ -525,6 +525,11 @@ class TranslationOverlay(QWidget):
         return 1.0 / float(self.devicePixelRatioF() or 1.0)
 
     def _compute_label_geometry(self, translated, bbox_w, bbox_h, x, y, style_info=None, check_overlap=True):
+        return self._compute_label_layout(
+            translated, bbox_w, bbox_h, x, y, style_info, check_overlap
+        )[:6]
+
+    def _compute_label_layout(self, translated, bbox_w, bbox_h, x, y, style_info=None, check_overlap=True):
         """根据原文单行高度、行数与框体尺寸，自适应拟合紧贴原 UI 的像素字号与紧凑宽高"""
         text = str(translated)
         match_original = config.get('match_original_font', True)
@@ -651,7 +656,7 @@ class TranslationOverlay(QWidget):
             if self._overlaps_existing(test_rect):
                 draw_x, draw_y = self._find_non_overlapping_pos(draw_x, draw_y, final_w, final_h)
 
-        return draw_x, draw_y, final_w, final_h, font_size, qt_align
+        return draw_x, draw_y, final_w, final_h, font_size, qt_align, is_multiline_block
 
     def _physical_box_to_local_rect(self, box):
         """将全局物理像素四点框转换为当前覆盖层内的 Qt 逻辑坐标 (x, y, w, h)"""
@@ -686,20 +691,12 @@ class TranslationOverlay(QWidget):
 
         x, y, bbox_w, bbox_h = self._physical_box_to_local_rect(box)
 
-        ideal_x, ideal_y, final_w, final_h, font_size, qt_align = self._compute_label_geometry(
+        ideal_x, ideal_y, final_w, final_h, font_size, qt_align, is_multiline = self._compute_label_layout(
             translated, bbox_w, bbox_h, x, y, style_info=style_info, check_overlap=False
         )
         qss = _make_label_stylesheet(style_info)
         new_bg = style_info.get('bg') if style_info else None
         new_fg = style_info.get('fg') if style_info else None
-
-        line_count = int((style_info or {}).get('line_count') or 1)
-        is_multiline = (
-            (line_count >= 2)
-            or ('\n' in str(translated))
-            or (bbox_h > 44 and len(str(translated)) > 14)
-            or (final_h >= max(bbox_h + 10, int(round(font_size * 1.9))))
-        )
 
         def _apply_existing_label_attrs(lbl, is_text_changed=False):
             if is_text_changed:
@@ -719,7 +716,7 @@ class TranslationOverlay(QWidget):
                 and old_fg == new_fg
                 and max(abs(a - b) for a, b in zip(old_bg, new_bg)) <= 36
             )
-            if not bg_close or is_text_changed:
+            if not bg_close or is_text_changed or getattr(lbl, '_is_multiline', False) != is_multiline:
                 if hasattr(lbl, 'apply_overlay_style'):
                     lbl.apply_overlay_style(style_info=style_info, qss=qss, is_multiline=is_multiline)
                 elif lbl.styleSheet() != qss:

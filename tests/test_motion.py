@@ -411,10 +411,12 @@ class TestWidgetsAndCascadeSafety(unittest.TestCase):
                 self.assertGreater(right_outer.red(), 245)
                 self.assertGreater(right_outer.blue(), 245)
 
-                left_bdr = img.pixelColor(4, cy)
-                right_bdr = img.pixelColor(img.width() - 5, cy)
-                self.assertGreater(left_bdr.red(), left_bdr.blue() + 60)
-                self.assertGreater(right_bdr.red(), right_bdr.blue() + 60)
+                # 测试分支的圆角卡片侧边框位于第 4 个逻辑像素处。
+                dpr = img.devicePixelRatio()
+                band = range(round(3 * dpr), round(5 * dpr) + 1)
+                for edge in (0, img.width() - 1):
+                    colors = [img.pixelColor(abs(edge - x), cy) for x in band]
+                    self.assertGreater(max(c.red() - c.blue() for c in colors), 60)
 
                 has_top_bdr = any(
                     img.pixelColor(cx, y).red() > img.pixelColor(cx, y).blue() + 50

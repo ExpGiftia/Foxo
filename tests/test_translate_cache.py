@@ -38,6 +38,16 @@ class _IsolatedCacheMixin:
 
 
 class TranslateCacheTests(_IsolatedCacheMixin, unittest.TestCase):
+    def test_same_tick_eviction_and_oversized_batch(self):
+        with patch.object(tc, '_MAX_ENTRIES', 3), patch.object(tc, 'time') as clock:
+            clock.time.return_value = 1000.0
+            tc.put_batch(list('abcdef'), list('ABCDEF'), 'ja', 'zh-CN')
+            self.assertEqual(tc.get_batch(list('abcdef'), 'ja', 'zh-CN'),
+                             ([None, None, None, 'D', 'E', 'F'], [0, 1, 2]))
+            tc.put('g', 'G', 'ja', 'zh-CN')
+            self.assertIsNone(tc.get('d', 'ja', 'zh-CN'))
+            self.assertEqual(tc.get_batch(list('efg'), 'ja', 'zh-CN'), (list('EFG'), []))
+
     def test_format_size_units(self):
         self.assertEqual(tc.format_size(0), '0 B')
         self.assertEqual(tc.format_size(-10), '0 B')
