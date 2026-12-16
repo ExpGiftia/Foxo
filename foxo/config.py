@@ -21,6 +21,7 @@ BUNDLE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(PACKAGE_DIR)) if IS_FROZEN
 APP_DIR = os.path.dirname(sys.executable) if IS_FROZEN else os.path.dirname(PACKAGE_DIR)
 
 PROJECT_ROOT = BUNDLE_DIR
+LOGS_DIR = os.path.join(APP_DIR, 'logs')
 DATA_DIR = os.path.join(APP_DIR, 'data')
 MODELS_DIR = os.path.join(APP_DIR, 'models')
 OCR_MODELS_DIR = os.path.join(MODELS_DIR, 'ocr')
@@ -98,7 +99,13 @@ DEFAULT_CONFIG = {
     'filter_url_meaningless': True,
 
     # 性能 - 黄金级引擎 & OCR 后端
-    'capture_engine': 'dxgi',           # 截图引擎: 'dxgi' | 'mss'
+    'clipboard_enabled': False,
+    'clipboard_tone': 'polite',
+    'clipboard_src_lang': 'zh-CN',
+    'clipboard_dest_lang': 'ja',
+    'diagnostic_logging': False,
+    'ui_theme': 'classic',
+    'capture_engine': 'dxgi',           # 截图引擎: 'dxgi' | 'wgc' | 'mss'
     'cloud_ocr_on_refresh': False,
     'ocr_engine': 'rapidocr_v5',
     'cloud_ocr_provider': 'google',
@@ -198,6 +205,8 @@ def load_config():
                         merged[k].update(v)
                     else:
                         merged[k] = v
+                if merged['clipboard_tone'] not in ('polite', 'casual'):
+                    merged['clipboard_tone'] = 'polite'
                 for obsolete in ('preset', 'ocr_rapid_jp_model', 'winrt_scale', 'auto_check_update', 'first_run_completed'):
                     merged.pop(obsolete, None)
                 for section in ('client_mirror', 'glossary_mirror'):

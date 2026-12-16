@@ -1170,6 +1170,14 @@ class TranslationWorker(QThread):
         _state.last_anchored_items = anchored
 
     def _safe_capture_region(self, x, y, w, h, use_dxgi):
+        if self.mode == 'window' and config.get('capture_engine') == 'wgc':
+            try:
+                from foxo.wgc_capture import capture_window_wgc
+                frame = capture_window_wgc(self.target_hwnd, (x, y, w, h))
+                if frame is not None:
+                    return frame
+            except Exception as exc:
+                print(f'[WGC] {exc}')
         img = capture_region_dxgi(x, y, w, h) if use_dxgi else None
         if img is None:
             try:
@@ -1717,6 +1725,9 @@ class TranslationWorker(QThread):
             for i, t in enumerate(texts_only):
                 if resolved[i] is None:
                     exact = lookup_glossary_exact(t)
+                    if exact is None and config.get('clipboard_enabled'):
+                        from foxo.clipboard_translate import lookup_clipboard_echo
+                        exact = lookup_clipboard_echo(t, self.src_lang, self.dest_lang)
                     if exact is not None:
                         resolved[i] = exact
 

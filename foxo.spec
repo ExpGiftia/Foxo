@@ -11,6 +11,8 @@ onnxrt_datas = collect_data_files('onnxruntime')
 onnxrt_bins = collect_dynamic_libs('onnxruntime')
 
 datas = [
+    (os.path.join(PROJ, 'LICENSE'), '.'),
+    (os.path.join(PROJ, 'NOTICE'), '.'),
     (os.path.join(PROJ, 'assets'), 'assets'),
 ] + rapidocr_datas + onnxrt_datas
 

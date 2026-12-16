@@ -4,6 +4,7 @@ import os
 import time
 import threading
 
+from foxo.ui.theme import tcol
 from PySide6.QtCore import (
     Qt, QTimer, QRect, QPropertyAnimation, QParallelAnimationGroup,
     QVariantAnimation, QEasingCurve, Signal, QThread,
@@ -798,8 +799,8 @@ class SettingsPanel(QFrame):
         # Step 2: 温润暖瓷白圆角背景（与主面板严丝合缝）
         lg = QLinearGradient(0, 0, 0, self.height())
         lg.setColorAt(0.0, QColor('#FFFFFF'))
-        lg.setColorAt(0.5, QColor('#FDFCFB'))
-        lg.setColorAt(1.0, QColor('#F6F3EF'))
+        lg.setColorAt(0.5, tcol('#FDFCFB'))
+        lg.setColorAt(1.0, tcol('#F6F3EF'))
         p.setBrush(QBrush(lg))
         p.setPen(QPen(QColor(120, 113, 108, 36), 1))
         p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 22, 22)
@@ -1053,6 +1054,8 @@ class SettingsPanel(QFrame):
             self.tab_title.setText(tr('界面'))
             self._build_ui_tab()
 
+        from foxo.ui.theme import apply_theme_to_widget_tree
+        apply_theme_to_widget_tree(self)
         if hasattr(self, '_content_frame'):
             self._content_frame.updateGeometry()
             self._content_frame.adjustSize()
@@ -2021,10 +2024,15 @@ class SettingsPanel(QFrame):
         self._cap_engine_group.setExclusive(True)
         cur_engine = config.get('capture_engine', 'dxgi')
         for key, name in (('dxgi', tr('DXGI 高速（推荐）')),
+                          ('wgc', tr('WGC 窗口')),
                           ('mss', tr('mss 兼容（旧方案）'))):
             rb = QRadioButton(name)
             rb.setFont(ui_font(10.0, QFont.Medium))
-            if key == 'dxgi' and not _DXGI_AVAILABLE:
+            if key == 'wgc':
+                from foxo.wgc_capture import is_available
+                rb.setEnabled(is_available())
+                rb.setChecked(cur_engine == key)
+            elif key == 'dxgi' and not _DXGI_AVAILABLE:
                 rb.setEnabled(False)
                 rb.setToolTip(tr('未安装 dxcam，无法使用 DXGI 引擎'))
             else:
@@ -2636,6 +2644,9 @@ class SettingsPanel(QFrame):
         """截图引擎切换：dxgi / mss（两种截图方式均支持脏矩形局部增量 OCR）"""
         if not checked:
             return
+        if config.get('capture_engine') == 'wgc':
+            from foxo.wgc_capture import release_wgc_capture
+            release_wgc_capture()
         config['capture_engine'] = engine_key
         save_config(config)
 
@@ -2655,6 +2666,28 @@ class SettingsPanel(QFrame):
         language.currentIndexChanged.connect(save_language)
         c.addWidget(QLabel(tr('界面语言（重启后生效）')))
         c.addWidget(language)
+        from foxo.ui.theme import get_ui_theme, set_ui_theme
+        theme = QComboBox()
+        theme.addItem(tr('经典'), 'classic')
+        theme.addItem(tr('浅暖杏'), 'soft_porcelain')
+        theme.setCurrentIndex(theme.findData(get_ui_theme()))
+        theme.currentIndexChanged.connect(lambda i: set_ui_theme(theme.itemData(i)))
+        c.addWidget(QLabel(tr('界面配色')))
+        c.addWidget(theme)
+        logs = QCheckBox(tr('本地诊断日志（重启后生效）'))
+        logs.setChecked(bool(config.get('diagnostic_logging')))
+        def toggle_logs(checked):
+            config['diagnostic_logging'] = checked
+            save_config(config)
+        logs.toggled.connect(toggle_logs)
+        c.addWidget(logs)
+        clip = QCheckBox(tr('F10 剪贴板中译日，未命中词库时发送给 AI（重启后生效）'))
+        clip.setChecked(config.get('clipboard_enabled') is True)
+        def toggle_clip(checked):
+            config['clipboard_enabled'] = checked
+            save_config(config)
+        clip.toggled.connect(toggle_clip)
+        c.addWidget(clip)
 
         # 翻译弹层样式
         style_card = self._make_card()
@@ -2952,6 +2985,7 @@ class _WindowPickerDialog(QDialog):
 
 class SettingsWindow(QWidget):
     update_hint = Signal(str)
+    clipboard_done = Signal(str, dict)
 
     def __init__(self):
         super().__init__()
@@ -2974,12 +3008,47 @@ class SettingsWindow(QWidget):
         self._init_global_hotkeys()
         QTimer.singleShot(100, self._preload_ocr)
 
+    def _translate_clipboard(self):
+        from PySide6.QtWidgets import QApplication
+        from foxo.clipboard_translate import translate_clipboard_text, is_recent_clipboard_output
+        if self._clip_closed or self._clip_busy or config.get('clipboard_enabled') is not True:
+            return
+        original = QApplication.clipboard().text()
+        if not original.strip() or is_recent_clipboard_output(original):
+            return
+        self._clip_busy = True
+        def translate():
+            try:
+                result = translate_clipboard_text(original)
+            except Exception:
+                result = {'ok': False}
+            if not self._clip_closed:
+                self.clipboard_done.emit(original, result)
+        threading.Thread(target=translate, daemon=True).start()
+
+    def _finish_clipboard(self, original, result):
+        from PySide6.QtWidgets import QApplication
+        self._clip_busy = False
+        if self._clip_closed or not config.get('clipboard_enabled'):
+            return
+        clipboard = QApplication.clipboard()
+        if clipboard.text() != original:
+            return
+        if result.get('ok') and result.get('translated'):
+            clipboard.setText(result['translated'])
+        else:
+            self.tray.showMessage('Foxo', result.get('error') or tr('剪贴板翻译失败'))
+
     def _init_global_hotkeys(self):
         from PySide6.QtWidgets import QApplication
         self._hotkey_mgr = GlobalHotkeyManager(self)
         self._hotkey_mgr.toggle_translate.connect(self.toggle_translation)
         self._hotkey_mgr.toggle_overlay.connect(self.toggle_overlay_visibility)
         self._hotkey_mgr.force_refresh.connect(self.force_refresh_translation)
+        self._clip_busy = False
+        self._clip_closed = False
+        self._hotkey_mgr.clipboard_translate.connect(self._translate_clipboard)
+        self.clipboard_done.connect(self._finish_clipboard)
         app = QApplication.instance()
         if app is not None:
             self._hotkey_mgr.register_defaults(app)
@@ -3844,6 +3913,9 @@ class SettingsWindow(QWidget):
             w.deleteLater()
 
     def stop_translation(self):
+        if config.get('capture_engine') == 'wgc':
+            from foxo.wgc_capture import release_wgc_capture
+            release_wgc_capture()
         self.running = False
         self.btn_toggle.setText(tr('开始翻译'))
         self.btn_toggle.set_variant('primary', animate=True)
@@ -4076,6 +4148,9 @@ class SettingsWindow(QWidget):
 
     def closeEvent(self, event):
         from PySide6.QtWidgets import QApplication
+        self._clip_closed = True
+        from foxo.clipboard_translate import clear_clipboard_echo
+        clear_clipboard_echo()
         if hasattr(self, '_hotkey_mgr') and self._hotkey_mgr is not None:
             self._hotkey_mgr.unregister_all(QApplication.instance())
         self.stop_translation()

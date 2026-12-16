@@ -48,6 +48,10 @@ def main():
     from foxo.config import DATA_DIR, config, game_dict, load_game_dict
     from foxo.glossary_resources import missing_files
 
+    if config.get('diagnostic_logging'):
+        from foxo.logger import install_logging, shutdown_logging
+        install_logging()
+        app.aboutToQuit.connect(shutdown_logging)
     app.setStyle('Fusion')
     apply_light_theme(app)
     app.setWindowIcon(load_logo_icon(256))
@@ -64,6 +68,8 @@ def main():
         game_dict.update(load_game_dict())
     from foxo.ui.settings_window import SettingsWindow
     window = SettingsWindow()
+    from foxo.ui.theme import apply_theme_to_widget_tree
+    apply_theme_to_widget_tree(window)
     window.show()
     QTimer.singleShot(0, lambda: mark_update_startup(root, 'ready'))
     window.check_updates_on_start()

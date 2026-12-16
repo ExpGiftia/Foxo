@@ -12,16 +12,18 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Version-v0.4.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.4.0">
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
+<img src="https://img.shields.io/badge/Release-v0.4.0-B55E31?style=flat-square&labelColor=292524" alt="Release v0.4.0">
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>
+
+**开发版 v0.6.0** 已合入 Android 客户端、WGC 窗口采集、浅暖杏配色和本地诊断日志。F10 剪贴板中译日默认关闭，开启后未命中词库的文本会发送给配置的 AI 服务。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
 
 **Windows x64 下载** · 解压便携 ZIP 后运行 `Foxo.exe`。完整包内含日中词库和两款日文 OCR 模型，可离线切换。[正式版下载](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 > **零注入、反作弊安全的 Windows PC 游戏实时原地覆盖翻译工具**
 >
-> 基于 [时译 (shiyi-overlay-trans)](https://github.com/Tangruwo/shiyi-overlay-trans)（MIT）深度重构与演进，专注日服与外服游戏 UI 场景：固定界面稳如原生，点击详情局部刷新，词库直替毫秒出字。
+> 基于 [时译 (shiyi-overlay-trans)](https://github.com/Tangruwo/shiyi-overlay-trans) 深度重构与演进，专注日服与外服游戏 UI 场景：固定界面稳如原生，点击详情局部刷新，词库直替毫秒出字。
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
@@ -289,7 +291,7 @@ pyinstaller foxo.spec --clean --noconfirm
 
 - **上游致谢**：基于开源项目 [Tangruwo/shiyi-overlay-trans (时译 v3.0)](https://github.com/Tangruwo/shiyi-overlay-trans) 二次开发与深度重构，感谢原作者的架构基础。
 - **作者**：[今天也困得想睡觉](https://space.bilibili.com/284856636)（Bilibili 主页）
-- **开源协议**：本项目采用 [MIT License](LICENSE) 开源。
+- **开源协议**：本项目采用 [GNU AGPL-3.0-or-later](LICENSE) 开源。
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">

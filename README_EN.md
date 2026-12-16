@@ -12,16 +12,18 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Version-v0.4.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.4.0">
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
+<img src="https://img.shields.io/badge/Release-v0.4.0-B55E31?style=flat-square&labelColor=292524" alt="Release v0.4.0">
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>
+
+**Development build v0.6.0** adds Android, WGC window capture, the Light Apricot theme and local logging. F10 clipboard translation is off by default. When enabled, text without a glossary match is sent to the configured AI service. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
 
 **Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. The portable ZIP includes the glossary and both Japanese OCR models for offline use. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 > **Anti-cheat safe, zero-injection real-time in-place OCR overlay translator for PC games (Windows).**
 >
-> Forked and heavily re-engineered from [ShiYi (shiyi-overlay-trans)](https://github.com/Tangruwo/shiyi-overlay-trans) under the MIT License, tailored for Japanese and foreign-language PC game UIs with stable static labels, instant local game packs, and low-latency streaming AI.
+> Forked and heavily re-engineered from [ShiYi (shiyi-overlay-trans)](https://github.com/Tangruwo/shiyi-overlay-trans), tailored for Japanese and foreign-language PC game UIs with stable static labels, instant local game packs, and low-latency streaming AI.
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
@@ -287,9 +289,9 @@ pyinstaller foxo.spec --clean --noconfirm
 
 ## Acknowledgments, Author & License
 
-- **Upstream**: Built upon [Tangruwo/shiyi-overlay-trans (ShiYi v3.0)](https://github.com/Tangruwo/shiyi-overlay-trans) (MIT License).
+- **Upstream**: Built upon [Tangruwo/shiyi-overlay-trans (ShiYi v3.0)](https://github.com/Tangruwo/shiyi-overlay-trans).
 - **Author**: [今天也困得想睡觉](https://space.bilibili.com/284856636) (Bilibili)
-- **License**: Licensed under the [MIT License](LICENSE).
+- **License**: Licensed under the [GNU AGPL-3.0-or-later](LICENSE).
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">

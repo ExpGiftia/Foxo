@@ -20,10 +20,12 @@ MOD_NOREPEAT = 0x4000
 VK_F6 = 0x75
 VK_F7 = 0x76
 VK_F8 = 0x77
+VK_F10 = 0x79
 
 HOTKEY_ID_TOGGLE_TRANSLATE = 9001
 HOTKEY_ID_TOGGLE_OVERLAY = 9002
 HOTKEY_ID_FORCE_REFRESH = 9003
+HOTKEY_ID_CLIPBOARD = 9004
 
 
 class _Win32MSG(ctypes.Structure):
@@ -43,6 +45,7 @@ class GlobalHotkeyManager(QObject):
     toggle_translate = Signal()
     toggle_overlay = Signal()
     force_refresh = Signal()
+    clipboard_translate = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -63,6 +66,9 @@ class GlobalHotkeyManager(QObject):
             (HOTKEY_ID_TOGGLE_OVERLAY, MOD_NOREPEAT, VK_F7, 'F7'),
             (HOTKEY_ID_FORCE_REFRESH, MOD_NOREPEAT, VK_F8, 'F8'),
         ]
+        from foxo.config import config
+        if config.get('clipboard_enabled') is True:
+            bindings.append((HOTKEY_ID_CLIPBOARD, MOD_NOREPEAT, VK_F10, 'F10'))
         for hk_id, mod, vk, name in bindings:
             ok = bool(user32.RegisterHotKey(None, hk_id, mod, vk))
             if ok:
@@ -92,6 +98,8 @@ class GlobalHotkeyManager(QObject):
             self.toggle_overlay.emit()
         elif hk_id == HOTKEY_ID_FORCE_REFRESH:
             self.force_refresh.emit()
+        elif hk_id == HOTKEY_ID_CLIPBOARD:
+            self.clipboard_translate.emit()
 
 
 class _NativeHotkeyFilter(QAbstractNativeEventFilter):
