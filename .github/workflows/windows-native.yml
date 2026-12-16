@@ -28,6 +28,10 @@ jobs:
         id: tests
         continue-on-error: true
         run: python -m pytest -q --junitxml=tests.xml
+      - name: Read client version
+        run: |
+          $version = python -c "import foxo; print(foxo.__version__)"
+          "FOXO_VERSION=$version" >> $env:GITHUB_ENV
       - name: Compile Foxo with MSVC
         shell: cmd
         run: |
@@ -35,6 +39,7 @@ jobs:
           where cl || exit /b 1
           set "PYTHONPATH=%CD%"
           python -m nuitka --mode=onefile --msvc=latest --jobs=4 --lto=no --assume-yes-for-downloads ^
+            --product-version=%FOXO_VERSION% --file-version=%FOXO_VERSION% --product-name=Foxo ^
             --enable-plugin=pyside6 --windows-console-mode=disable --windows-icon-from-ico=assets/logo.png ^
             --include-package=foxo --include-package-data=rapidocr_onnxruntime --include-package-data=onnxruntime ^
             --include-data-dir=assets=assets --include-data-files=LICENSE=LICENSE --include-data-files=NOTICE=NOTICE ^

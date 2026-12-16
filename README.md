@@ -12,12 +12,12 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Release-v0.4.0-B55E31?style=flat-square&labelColor=292524" alt="Release v0.4.0">
+<img src="https://img.shields.io/badge/Release-v0.6.1-B55E31?style=flat-square&labelColor=292524" alt="Release v0.6.1">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>
 
-**开发版 v0.6.0** 已合入 Android 客户端、WGC 窗口采集、浅暖杏配色和本地诊断日志。F10 剪贴板中译日默认关闭，开启后未命中词库的文本会发送给配置的 AI 服务。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
+**正式版 v0.6.1** 已合入 Android 客户端、WGC 窗口采集、浅暖杏配色和本地诊断日志。F10 剪贴板中译日默认关闭，开启后未命中词库的文本会发送给配置的 AI 服务。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
 
 **Windows x64 下载** · 解压便携 ZIP 后运行 `Foxo.exe`。完整包内含日中词库和两款日文 OCR 模型，可离线切换。[正式版下载](https://github.com/ExpGiftia/Foxo/releases/latest)
 
@@ -151,7 +151,7 @@ Mirror 酱为客户端和词库分别使用 `client_mirror` 和 `glossary_mirror
 
 若更新后的客户端无法启动，更新助手会尝试恢复并重新打开原版。若程序文件被占用，请先关闭 Foxo，再按提示使用备份恢复。
 
-本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.4.0 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
+本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.6.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
 
 ### 本地词库与备用翻译
 
