@@ -821,13 +821,13 @@
       </div>
 
       <p class="hero-desc">
-        下载安装包 <code>Foxo-Setup.exe</code> 一键安装即可开箱使用，内置 DirectML 显卡加速运行库与日文 PP-OCRv5 模型，无需配置 Python 或额外下载模型。启动后可先用<strong>离线模式</strong>零费用翻译大部分游戏界面与词库内容；如需翻译剧情对话等全部文本，再接入 AI API 即可，并支持<strong>给任意游戏制作专属词库包</strong>、按 <kbd>F10</kbd> 一键将中文聊天译为自然日语以及一键导出脱敏排查日志。
+        Foxo v0.6.2 完整便携包内含日中词库和两款日文 OCR 模型。解压即可使用，无需安装 Python。可先用离线模式翻译词库覆盖的内容，再按需配置在线翻译服务。
       </p>
 
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/miaoyu2233/Foxo/releases/latest/download/Foxo-Setup.exe">直接下载最新 Foxo-Setup.exe</a>
-        <a class="btn btn-secondary" href="https://github.com/miaoyu2233/Foxo/releases/latest" target="_blank" rel="noopener">查看 Releases 发布页</a>
-        <a class="btn btn-secondary" href="https://github.com/miaoyu2233/Foxo" target="_blank" rel="noopener">GitHub 项目主页</a>
+        <a class="btn btn-primary" href="https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/Foxo-OCR-JP-win-x64-v0.6.2.zip">下载 Windows x64 完整便携包</a>
+        <a class="btn btn-secondary" href="https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/Foxo.exe">单独更新 Foxo.exe</a>
+        <a class="btn btn-secondary" href="https://github.com/ExpGiftia/Foxo/releases/latest">查看最新正式版</a>
       </div>
 
       <div class="hero-tags">
@@ -843,20 +843,17 @@
     <section id="install" class="section-card">
       <div class="section-header">
         <span class="step-badge">STEP 01</span>
-        <h2>下载并安装 Foxo-Setup.exe</h2>
+        <h2>安装或更新 Windows 便携版</h2>
       </div>
-      <p>
-        点击上方按钮从 GitHub Releases 下载最新版本的 <code>Foxo-Setup.exe</code>（约 118 MB）。安装包已内置 DirectML 显卡加速运行库与日文 PP-OCRv5 识别模型，<strong>无需配置运行环境</strong>。
-      </p>
-
+      <p>下载后可用 <a href="https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/SHA256SUMS.txt">SHA-256 校验清单</a>核对文件。</p>
       <div class="info-grid">
         <div class="sub-card">
-          <h3>1. 一键安装与旧版自动迁移</h3>
-          <p>双击运行 <code>Foxo-Setup.exe</code>，支持自选安装目录（如 <code>C:\Program Files\Foxo</code>）并创建桌面与开始菜单快捷方式；若从旧版 <code>v0.4.0</code> 单文件升级，安装程序会自动迁移原有的 <code>config.json</code> 与 <code>data/</code> 词库。卸载时默认保留个人配置与词库。</p>
+          <h3>首次使用或从独立测试版迁移</h3>
+          <p>将完整 ZIP 解压到新的可写目录，运行 <code>Foxo.exe</code>。可在「设置 → 性能」中切换 PP-OCRv6 medium 和 PP-OCRv5 server 日文模型。</p>
         </div>
         <div class="sub-card">
-          <h3>2. 首次启动初始化、浅暖杏主题与静默更新</h3>
-          <p>首次打开会自动在安装目录释放 <code>data/</code> 词库、<code>skills/</code> 词库制作技能与本地缓存数据库。PC 端界面默认采用<strong>浅暖杏</strong>配色，并支持在 <strong>设置 -> 界面</strong> 中与经典暖瓷即时切换对比；设置页「关于」支持 GitHub 官方源与镜像源检测更新，并一键后台静默升级。</p>
+          <h3>已有正式版</h3>
+          <p>在「设置 → 软件更新」中检查更新，或退出后手动替换 <code>Foxo.exe</code>。保留原目录中的配置、词库和模型。</p>
         </div>
       </div>
     </section>
@@ -1174,7 +1171,7 @@
       </p>
 
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/miaoyu2233/Foxo/releases/latest/download/Foxo-android-arm64.apk">直接下载 Android 版 Foxo-android-arm64.apk</a>
+        <a class="btn btn-primary" href="https://github.com/miaoyu2233/Foxo/releases/latest/download/Foxo-android-arm64.apk">从上游下载 Android 版 Foxo-android-arm64.apk</a>
         <a class="btn btn-secondary" href="https://github.com/miaoyu2233/Foxo/releases/latest" target="_blank" rel="noopener">查看 Releases 发布页</a>
         <a class="btn btn-secondary" href="https://github.com/miaoyu2233/Foxo" target="_blank" rel="noopener">GitHub 项目主页</a>
       </div>
@@ -1465,7 +1462,7 @@
     </div>
 
     <footer class="footer">
-      Foxo · AGPL-3.0 License · <a href="https://github.com/miaoyu2233/Foxo" target="_blank" rel="noopener">miaoyu2233/Foxo</a> · <a href="https://github.com/miaoyu2233/Foxo/releases/latest" target="_blank" rel="noopener">Releases 下载</a>
+      Foxo · AGPL-3.0-or-later · <a href="https://github.com/ExpGiftia/Foxo" target="_blank" rel="noopener">ExpGiftia/Foxo</a> · <a href="https://github.com/ExpGiftia/Foxo/releases/latest" target="_blank" rel="noopener">Releases 下载</a>
     </footer>
   </main>
 

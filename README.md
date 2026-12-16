@@ -17,9 +17,11 @@
 
 </div>
 
-**正式版 v0.6.2** 已合入 Android 客户端、WGC 窗口采集、浅暖杏配色和本地诊断日志。F10 剪贴板中译日默认关闭，开启后未命中词库的文本会发送给配置的 AI 服务。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
+**正式版 v0.6.2** 修复复用翻译标签时长译文被截断和批量写入时缓存超限的问题，改进大型词库的模糊匹配。F10 剪贴板中译日默认关闭，开启后未命中词库的文本会发送给配置的 AI 服务。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
 
-**Windows x64 下载** · 解压便携 ZIP 后运行 `Foxo.exe`。完整包内含日中词库和两款日文 OCR 模型，可离线切换。[正式版下载](https://github.com/ExpGiftia/Foxo/releases/latest)
+**Windows x64** · [完整便携包 ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/Foxo-OCR-JP-win-x64-v0.6.2.zip) · [单独更新 Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/SHA256SUMS.txt) · [最新正式版](https://github.com/ExpGiftia/Foxo/releases/latest)
+
+首次使用请解压到新的可写目录，运行 `Foxo.exe`。完整包内含日中词库和两款日文 OCR 模型。已有正式版可退出后只替换程序，保留原有配置、词库和模型。
 
 > **零注入、反作弊安全的 Windows PC 游戏实时原地覆盖翻译工具**
 >

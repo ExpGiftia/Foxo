@@ -17,9 +17,11 @@
 
 </div>
 
-**Release v0.6.2** adds Android, WGC window capture, the Light Apricot theme and local logging. F10 clipboard translation is off by default. When enabled, text without a glossary match is sent to the configured AI service. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
+**Release v0.6.2** fixes clipped text when reusing translation labels, speeds up fuzzy matching for large glossaries and keeps the translation cache within its limit. F10 clipboard translation is off by default. When enabled, text without a glossary match is sent to the configured AI service. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
 
-**Windows x64 download** — Extract the portable ZIP and run `Foxo.exe`. The portable ZIP includes the glossary and both Japanese OCR models for offline use. [Stable release](https://github.com/ExpGiftia/Foxo/releases/latest)
+**Windows x64** · [Full portable ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/Foxo-OCR-JP-win-x64-v0.6.2.zip) · [Foxo.exe for upgrades](https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.6.2/SHA256SUMS.txt) · [Latest release](https://github.com/ExpGiftia/Foxo/releases/latest)
+
+Extract the ZIP to a new writable folder and run `Foxo.exe`. It includes the Japanese to Simplified Chinese glossary and both Japanese OCR models. To update a stable installation, close Foxo and replace only the executable.
 
 > **Anti-cheat safe, zero-injection real-time in-place OCR overlay translator for PC games (Windows).**
 >
