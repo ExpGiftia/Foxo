@@ -2014,6 +2014,13 @@ class TestOverlayTypographyCalibrationAndLayout(unittest.TestCase):
             self.assertGreater(metrics.horizontalAdvance(long_text), fw_w - QSS_H_OVERHEAD)
             self.assertGreaterEqual(fh_w, metrics.height() + metrics.lineSpacing() + QSS_V_OVERHEAD)
 
+            # 折行标志直接来自排版结果，不能依赖最终框高猜测。
+            ov.begin_batch(1)
+            ov.add_result([[200, 260], [360, 260], [360, 284], [200, 284]], long_text,
+                          style_info={'align': 'left', 'line_count': 1, 'line_h': 24})
+            ov.finish_batch()
+            self.assertTrue(ov.labels[0]._is_multiline)
+
             # 3) 紧密堆叠菜单行（y=100..122 与 y=124..146）不得触发多米诺避让挤飞
             ov.begin_batch(2)
             ov.add_result(

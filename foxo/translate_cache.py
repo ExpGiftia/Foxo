@@ -152,8 +152,8 @@ def put(text, translated, src_lang, dest_lang):
     if not translated or translated == text:
         return
     h = _hash_text(text)
-    now = time.time()
     with _lock:
+        now = time.time()
         conn = _get_conn()
         conn.execute(
             'INSERT OR REPLACE INTO cache '
@@ -169,23 +169,23 @@ def put_batch(texts, translations, src_lang, dest_lang):
     """批量写入缓存（优化版：单次事务 + executemany）"""
     if not texts:
         return
-    now = time.time()
     rows = []
     for text, translated in zip(texts, translations):
         if translated and translated != text:
             h = _hash_text(text)
-            rows.append((h, src_lang, dest_lang, text, translated, now))
+            rows.append((h, src_lang, dest_lang, text, translated))
 
     if not rows:
         return
 
     with _lock:
         conn = _get_conn()
+        now = time.time()
         conn.executemany(
             'INSERT OR REPLACE INTO cache '
             '(text_hash, src_lang, dest_lang, original, translated, created_at) '
             'VALUES (?, ?, ?, ?, ?, ?)',
-            rows
+            (row + (now,) for row in rows)
         )
         conn.commit()
         _maybe_cleanup(conn)
@@ -197,10 +197,10 @@ def _maybe_cleanup(conn):
         cur = conn.execute('SELECT COUNT(*) FROM cache')
         count = cur.fetchone()[0]
         if count > _MAX_ENTRIES:
-            remove_count = int(count * 0.2)
+            remove_count = max(count - _MAX_ENTRIES, int(count * 0.2))
             conn.execute(
                 'DELETE FROM cache WHERE rowid IN ('
-                'SELECT rowid FROM cache ORDER BY created_at ASC LIMIT ?)',
+                'SELECT rowid FROM cache ORDER BY created_at ASC, rowid ASC LIMIT ?)',
                 (remove_count,)
             )
             conn.commit()

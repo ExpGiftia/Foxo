@@ -16,7 +16,9 @@ import re
 import json
 import csv
 import unicodedata
+from collections import Counter
 from difflib import SequenceMatcher
+from itertools import chain
 
 from foxo.config import DATA_DIR
 
@@ -310,20 +312,22 @@ class GamePack:
             q_bigrams = _char_bigrams(norm_skel)
             if not q_bigrams:
                 return None
-            counts = {}
-            for bg in q_bigrams:
-                for idx in self._fuzzy_ngram_index.get(bg, ()):
-                    counts[idx] = counts.get(idx, 0) + 1
+            counts = Counter(chain.from_iterable(self._fuzzy_ngram_index.get(bg, ()) for bg in q_bigrams))
             if not counts:
                 return None
             min_hits = max(2, int(len(q_bigrams) * 0.35))
-            ranked = sorted(
-                ((c, idx) for idx, c in counts.items() if c >= min_hits),
-                reverse=True,
-            )
-            if not ranked:
-                ranked = sorted(((c, idx) for idx, c in counts.items()), reverse=True)
-            candidates = [self._fuzzy_candidates[idx] for _, idx in ranked[:32]]
+            # 保持原有的命中数、同分索引降序和无候选时的回退规则。
+            cutoff = min_hits if max(counts.values()) >= min_hits else 0
+            buckets = {}
+            for idx, hits in counts.items():
+                if hits >= cutoff:
+                    buckets.setdefault(hits, []).append(idx)
+            candidates = []
+            for hits in sorted(buckets, reverse=True):
+                indices = sorted(buckets[hits], reverse=True)[:32 - len(candidates)]
+                candidates.extend(self._fuzzy_candidates[idx] for idx in indices)
+                if len(candidates) == 32:
+                    break
 
         best_ratio = 0.0
         best_match = None
