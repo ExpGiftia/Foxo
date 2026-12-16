@@ -33,4 +33,12 @@ def launch():
 
 
 if __name__ == '__main__':
-    launch()
+    if sys.argv[1:] == ['--build-smoke-test']:
+        import traceback
+        try:
+            launch()
+        except Exception:
+            Path('startup-error.txt').write_text(traceback.format_exc(), encoding='utf-8')
+            sys.exit(1)
+    else:
+        launch()

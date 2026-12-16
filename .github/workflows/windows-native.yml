@@ -21,7 +21,7 @@ jobs:
           cache: pip
       - name: Install build dependencies
         run: |
-          python -m pip install -r requirements.txt "Nuitka==4.4.3" ordered-set zstandard pytest
+          python -m pip install -r requirements.txt "Nuitka==4.4.3" ordered-set zstandard pytest imageio
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip freeze > dependencies.txt
       - name: Run Windows tests
@@ -46,10 +46,11 @@ jobs:
           if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664) { throw 'Not x64' }
           $client = Start-Process dist/Foxo.exe -ArgumentList '--build-smoke-test' -PassThru
           if (!$client.WaitForExit(120000)) { $client.Kill($true); throw 'Startup timeout' }
-          if ($client.ExitCode -ne 0) { throw "Startup failed: $($client.ExitCode)" }
+          if ($client.ExitCode -ne 0) { if (Test-Path startup-error.txt) { Get-Content startup-error.txt }; throw "Startup failed: $($client.ExitCode)" }
           New-Item -ItemType Directory package
           Copy-Item dist/Foxo.exe,LICENSE,NOTICE -Destination package
-          Copy-Item data -Recurse -Destination package
+          git archive --format=zip --output=dictionaries.zip HEAD data
+          Expand-Archive dictionaries.zip -DestinationPath package
           (Get-FileHash package/Foxo.exe).Hash + '  Foxo.exe' | Set-Content package/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
