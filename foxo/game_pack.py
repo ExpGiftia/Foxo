@@ -361,7 +361,7 @@ class GamePack:
                         self._fuzzy_ngram_index.setdefault(bg, []).append(cand_idx)
 
     def match_term(self, text):
-        if not text:
+        if not text or not self._terms_exact:
             return None
         key = text.strip()
         if key in self._terms_exact:
@@ -379,7 +379,7 @@ class GamePack:
             hit = self._terms_kana_base.get(_strip_kana_diacritics(norm_k))
             if hit is not None:
                 return hit
-        if key in self._entry_exact:
+        if not self._numeric_terms or key in self._entry_exact:
             return None
         return _fill_local_numbers(key, self._numeric_terms)
 
