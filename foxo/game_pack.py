@@ -104,6 +104,45 @@ _RE_ENHANCE_OR_STAT_SUFFIX = re.compile(r'^(.+?)\s*[+＋]\s*(\d+(?:\.\d+)?[%％]
 _RE_LEVEL_SUFFIX = re.compile(r'^(.+?)\s+(Lv\.?\s*\d+)\s*$', re.IGNORECASE)
 
 
+_LOCAL_NUMBER = re.compile(r'(\{\d+\}|\d+(?:[.,]\d+)*)')
+
+
+def _local_numeric_templates(terms):
+    templates = {}
+    for source, translation in terms.items():
+        if not isinstance(translation, str):
+            continue
+        slots = set(_RE_PLACEHOLDER.findall(source))
+        if not slots or slots != set(_RE_PLACEHOLDER.findall(translation)):
+            continue
+        parts = _LOCAL_NUMBER.split(source)
+        # At least one visible word is needed to identify a label on screen.
+        letters = ''.join(ch for part in parts[::2] for ch in part if ch.isalpha())
+        # A bare possessive particle between numbers is not a recognizable UI label.
+        if not letters or letters == 'の':
+            continue
+        templates.setdefault(tuple(parts[::2]), []).append((parts[1::2], translation))
+    return templates
+
+
+def _fill_local_numbers(text, templates):
+    if not templates or '{' in text or not _RE_NUM.search(text):
+        return None
+    parts = _LOCAL_NUMBER.split(text)
+    matches = set()
+    for slots, translation in templates.get(tuple(parts[::2]), ()):
+        values = {}
+        for slot, actual in zip(slots, parts[1::2]):
+            if slot.startswith('{'):
+                if values.setdefault(slot, actual) != actual:
+                    break
+            elif slot != actual:
+                break
+        else:
+            matches.add(_RE_PLACEHOLDER.sub(lambda match: values[match[0]], translation))
+    return matches.pop() if len(matches) == 1 else None
+
+
 def _strip_kana_diacritics(text):
     """去除假名浊音/半浊音组合符，用于抗小字体 OCR 浊点丢失或误加"""
     if not text:
@@ -282,6 +321,8 @@ class GamePack:
                     # 存在不同译文碰撞时标记为 None，禁止去浊音兜底误配
                     self._terms_kana_base[base_k] = None
 
+        self._numeric_terms = _local_numeric_templates(self._terms_exact)
+
         # 2. 长文本与配对直替描述（技能/装备/灵子/料理/道具描述）模板索引 + 无歧义去浊音 + 2-gram 倒排模糊匹配索引
         self._entry_exact = {}        # raw_src -> dst
         self._entry_skel = {}         # norm_skeleton -> (dst_template, expected_num_count)
@@ -335,8 +376,12 @@ class GamePack:
             if hit is not None:
                 return hit
         if len(norm_k) >= 3 and _RE_HAS_KANA.search(norm_k):
-            return self._terms_kana_base.get(_strip_kana_diacritics(norm_k))
-        return None
+            hit = self._terms_kana_base.get(_strip_kana_diacritics(norm_k))
+            if hit is not None:
+                return hit
+        if key in self._entry_exact:
+            return None
+        return _fill_local_numbers(key, self._numeric_terms)
 
     def _recall_prefix_candidates(self, q_skel, q_bigrams=None, counts=None):
         """按 2-gram 倒排召回截断前缀候选（大词库免线性全扫）"""
