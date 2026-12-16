@@ -17,7 +17,8 @@ import json
 import csv
 import threading
 import unicodedata
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from itertools import chain
 from difflib import SequenceMatcher
 
 try:
@@ -392,10 +393,7 @@ class GamePack:
         if not q_bigrams:
             return []
         if counts is None:
-            counts = {}
-            for bg in q_bigrams:
-                for idx in self._fuzzy_ngram_index.get(bg, ()):
-                    counts[idx] = counts.get(idx, 0) + 1
+            counts = Counter(chain.from_iterable(self._fuzzy_ngram_index.get(bg, ()) for bg in q_bigrams))
         if not counts:
             return []
         min_hits = max(4, int(len(q_bigrams) * 0.45))
@@ -557,23 +555,25 @@ class GamePack:
             q_bigrams = _char_bigrams(norm_skel)
             if not q_bigrams:
                 return None
-            counts = {}
-            for bg in q_bigrams:
-                for idx in self._fuzzy_ngram_index.get(bg, ()):
-                    counts[idx] = counts.get(idx, 0) + 1
+            counts = Counter(chain.from_iterable(self._fuzzy_ngram_index.get(bg, ()) for bg in q_bigrams))
             if not counts:
                 return None
             min_hits = max(2, int(len(q_bigrams) * 0.35))
-            len_matched = [
-                (c, idx)
-                for idx, c in counts.items()
-                if abs(q_len - len(self._fuzzy_candidates[idx][0]))
-                <= max(q_len, len(self._fuzzy_candidates[idx][0])) * 0.25
-            ]
-            ranked = sorted(((c, idx) for c, idx in len_matched if c >= min_hits), reverse=True)
-            if not ranked:
-                ranked = sorted(len_matched, reverse=True)
-            candidates = [self._fuzzy_candidates[idx] for _, idx in ranked[:32]]
+            # 按命中数分桶，避免为每个候选构造排序元组。相同分数仍按索引降序。
+            buckets = {}
+            for idx, hits in counts.items():
+                length = len(self._fuzzy_candidates[idx][0])
+                if abs(q_len - length) <= max(q_len, length) * 0.25:
+                    buckets.setdefault(hits, []).append(idx)
+            candidates = []
+            cutoff = min_hits if max(buckets, default=0) >= min_hits else 0
+            for hits in sorted(buckets, reverse=True):
+                if hits < cutoff:
+                    break
+                for idx in sorted(buckets[hits], reverse=True)[:32 - len(candidates)]:
+                    candidates.append(self._fuzzy_candidates[idx])
+                if len(candidates) == 32:
+                    break
 
         best_ratio = 0.0
         best_match = None

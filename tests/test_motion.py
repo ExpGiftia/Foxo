@@ -436,10 +436,12 @@ class TestWidgetsAndCascadeSafety(unittest.TestCase):
                 self.assertGreater(right_outer.red(), 245)
                 self.assertGreater(right_outer.blue(), 245)
 
-                left_bdr = img.pixelColor(4, cy)
-                right_bdr = img.pixelColor(img.width() - 5, cy)
-                self.assertGreater(left_bdr.red(), left_bdr.blue() + 60)
-                self.assertGreater(right_bdr.red(), right_bdr.blue() + 60)
+                # 边框中心距侧边 3 个逻辑像素，抗锯齿会把线宽分散到相邻像素。
+                band = range(max(1, round(2 * img.devicePixelRatio())),
+                             round(4 * img.devicePixelRatio()) + 1)
+                for edge in (0, img.width() - 1):
+                    colors = [img.pixelColor(abs(edge - x), cy) for x in band]
+                    self.assertGreater(max(c.red() - c.blue() for c in colors), 60)
 
                 has_top_bdr = any(
                     img.pixelColor(cx, y).red() > img.pixelColor(cx, y).blue() + 50

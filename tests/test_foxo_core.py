@@ -2756,6 +2756,7 @@ class TestDirectMlJapaneseOcrAndBoundedAiConcurrency(unittest.TestCase):
                  patch.object(worker_mod, '_HAS_CACHE', False), \
                  patch.object(worker_mod, '_should_use_winrt', return_value=True), \
                  patch.object(worker_mod, '_run_ocr_on_image', return_value=(ocr_res, 1.0)), \
+                 patch.object(w, '_grab_check_frame', return_value=('unchanged', None)), \
                  patch('foxo.translation.translate_ai_chunk', side_effect=_fake_chunk):
                 w.run()
 
