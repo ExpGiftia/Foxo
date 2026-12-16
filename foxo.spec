@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for Foxo v0.1.0 (单文件 Foxo.exe)"""
+"""PyInstaller spec for Foxo v0.6.2-beta.1 (单文件 Foxo.exe)"""
 
 import os
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
@@ -12,6 +12,7 @@ onnxrt_bins = collect_dynamic_libs('onnxruntime')
 
 # Keep local configuration, caches and provisioning material out of releases.
 release_files = [
+    'LICENSE', 'NOTICE',
     'foxo/component.dat',
     'foxo/ocr_assets/PP-OCRv6_medium_rec_ja_ui.onnx',
     'foxo/ocr_assets/PP-OCRv5_server_rec_ja_ui.onnx',
@@ -28,7 +29,7 @@ release_files = [
     'data/references/azur_promilia.json',
 ]
 datas = [
-    (os.path.join(PROJ, path), os.path.dirname(path))
+    (os.path.join(PROJ, path), os.path.dirname(path) or '.')
     for path in release_files
 ] + rapidocr_datas + onnxrt_datas
 

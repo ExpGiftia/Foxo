@@ -12,14 +12,14 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PP--OCRv6%20%2F%20Google%20Vision-57534E?style=flat-square&labelColor=292524" alt="PP-OCRv6 and Google Vision">
-<img src="https://img.shields.io/badge/Version-v0.1.0-B55E31?style=flat-square&labelColor=292524" alt="Version v0.1.0">
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square&labelColor=292524" alt="MIT License"></a>
+<img src="https://img.shields.io/badge/Version-v0.6.2--beta.1-B55E31?style=flat-square&labelColor=292524" alt="Version v0.6.2-beta.1">
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>
 
 > **Anti-cheat safe, zero-injection real-time in-place OCR overlay translator for PC games (Windows).**
 >
-> Forked and heavily re-engineered from [ShiYi (shiyi-overlay-trans)](https://github.com/Tangruwo/shiyi-overlay-trans) under the MIT License, tailored for Japanese and foreign-language PC game UIs with stable static labels, instant local game packs, and low-latency streaming AI.
+> Forked and heavily re-engineered from [ShiYi (shiyi-overlay-trans)](https://github.com/Tangruwo/shiyi-overlay-trans), tailored for Japanese and foreign-language PC game UIs with stable static labels, instant local game packs, and low-latency streaming AI.
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
@@ -278,9 +278,9 @@ pyinstaller foxo.spec --clean --noconfirm
 
 ## Acknowledgments, Author & License
 
-- **Upstream**: Built upon [Tangruwo/shiyi-overlay-trans (ShiYi v3.0)](https://github.com/Tangruwo/shiyi-overlay-trans) (MIT License).
+- **Upstream**: Built upon [Tangruwo/shiyi-overlay-trans (ShiYi v3.0)](https://github.com/Tangruwo/shiyi-overlay-trans).
 - **Author**: [今天也困得想睡觉](https://space.bilibili.com/284856636) (Bilibili)
-- **License**: Licensed under the [MIT License](LICENSE).
+- **License**: Licensed under the [GNU AGPL-3.0-or-later](LICENSE).
 
 <div align="center">
   <img src=".github/assets/divider.svg" alt="" width="100%">
