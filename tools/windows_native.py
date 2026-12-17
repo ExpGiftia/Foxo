@@ -15,7 +15,8 @@ def launch():
         from foxo.config import APP_DIR, BUNDLE_DIR
         from foxo.ui.settings_window import SettingsWindow
         from foxo.ui.widgets import apply_light_theme
-        from foxo._controls import SettingsButton
+        from foxo._controls import SettingsButton as NativeButton
+        from foxo.ui.settings_button import SettingsButton
         from foxo.ocr_models import get_v5_rec_path
         from foxo import __version__
         import cv2
@@ -24,6 +25,9 @@ def launch():
 
         app = QApplication([])
         apply_light_theme(app)
+        button = SettingsButton('gear', 'Settings')
+        if not isinstance(button, NativeButton):
+            raise RuntimeError('Settings control unavailable')
         for variant in ('ja_ui', 'server'):
             if not get_v5_rec_path(variant=variant):
                 raise RuntimeError(f'Missing or invalid OCR model: {variant}')

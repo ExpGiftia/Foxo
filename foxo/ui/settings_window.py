@@ -3072,7 +3072,7 @@ class SettingsWindow(QWidget):
         # 顶部极简功能按钮组：设置（悬停旋齿） / 最小化到托盘 / 关闭
         btn_row = QHBoxLayout()
         btn_row.setSpacing(4)
-        from foxo._controls import SettingsButton
+        from foxo.ui.settings_button import SettingsButton
         gear_btn = SettingsButton('gear', tr('设置'))
         gear_btn.clicked.connect(self._show_settings)
         min_btn = IconGhostButton('minimize', tr('最小化到托盘'))

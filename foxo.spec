@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for Foxo v0.6.2-beta.1 (单文件 Foxo.exe)"""
+"""PyInstaller spec for Foxo v0.6.2-beta.2 (单文件 Foxo.exe)"""
 
 import os
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
@@ -54,7 +54,7 @@ hiddenimports = [
 icon_path = os.path.join(PROJ, 'assets', 'logo.png')
 
 a = Analysis(
-    [os.path.join(PROJ, 'foxo', '__main__.py')],
+    [os.path.join(PROJ, 'tools', 'windows_native.py')],
     pathex=[PROJ],
     binaries=onnxrt_bins,
     datas=datas,

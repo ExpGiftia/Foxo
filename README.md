@@ -12,7 +12,7 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PP--OCRv6%20%2F%20Google%20Vision-57534E?style=flat-square&labelColor=292524" alt="PP-OCRv6 and Google Vision">
-<img src="https://img.shields.io/badge/Version-v0.6.2--beta.1-B55E31?style=flat-square&labelColor=292524" alt="Version v0.6.2-beta.1">
+<img src="https://img.shields.io/badge/Version-v0.6.2--beta.2-B55E31?style=flat-square&labelColor=292524" alt="Version v0.6.2-beta.2">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>

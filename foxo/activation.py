@@ -1,5 +1,6 @@
 """HTTPS client for first-use activation of the optional component."""
 
+import base64
 import re
 
 import requests
@@ -31,7 +32,16 @@ def redeem(value):
             except (ValueError, AttributeError):
                 key = None
             if isinstance(key, str):
-                return key
+                try:
+                    if len(base64.b64decode(key, altchars=b"-_", validate=True)) == 32:
+                        return key
+                except ValueError:
+                    pass
+            raise ValueError("授权服务返回了无效数据，请稍后重试。")
+    except requests.exceptions.SSLError:
+        raise ValueError("无法建立安全连接，请检查系统时间和授权服务的 HTTPS 配置。") from None
+    except requests.Timeout:
+        raise ValueError("授权服务连接超时，请稍后重试。") from None
     except requests.RequestException:
         pass
     raise ValueError("无法连接授权服务或服务尚未就绪。")
