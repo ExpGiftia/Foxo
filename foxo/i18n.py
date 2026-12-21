@@ -1,0 +1,856 @@
+"""软件界面多语言支持（i18n）
+
+设计：
+  - 使用中文原文作为 key，tr('中文') 返回当前语言对应的文本
+  - 中文模式下直接返回原文（零开销），英文模式查翻译表
+  - 翻译表集中在 _TRANSLATIONS 中，便于维护
+  - 支持 format 参数：tr('已选区域: {w}×{h}').format(w=100, h=200)
+"""
+
+from foxo.config import config
+
+SUPPORTED_LANGS = {
+    'zh': '简体中文',
+    'zh-TW': '繁體中文',
+    'en': 'English',
+}
+
+# 当前语言（从 config 初始化）
+_current_lang = 'zh'
+
+
+def init_language():
+    """从 config 初始化当前语言（应用启动时调用）"""
+    global _current_lang
+    _current_lang = config.get('language', 'zh')
+    if _current_lang not in SUPPORTED_LANGS:
+        _current_lang = 'zh'
+
+
+def set_language(lang):
+    """切换当前语言并持久化到 config"""
+    global _current_lang
+    if lang in SUPPORTED_LANGS:
+        _current_lang = lang
+        config['language'] = lang
+        from foxo.config import save_config
+        save_config(config)
+
+
+def get_language():
+    return _current_lang
+
+
+def tr(text, **kwargs):
+    """翻译中文文本到当前语言
+
+    用法：
+      tr('时译')                  # 中文→'时译'，英文→'ShiYi'
+      tr('已选区域: {w}×{h}', w=100, h=200)
+    """
+    if _current_lang == 'zh':
+        result = text
+    elif _current_lang == 'zh-TW':
+        from foxo.traditional_ui import UI_TEXT
+        result = UI_TEXT.get(text, text)
+    else:
+        result = _TRANSLATIONS.get(text, {}).get(_current_lang, text)
+    if kwargs:
+        try:
+            return result.format(**kwargs)
+        except Exception:
+            return result
+    return result
+
+
+# ============================================================
+# 翻译表：{中文原文: {'en': 'English text'}}
+# 中文模式下不查表，直接返回原文
+# ============================================================
+
+_TRANSLATIONS = {
+    "镜像未提供下载地址，请检查 CDK 或选择其他来源。": {"en": "The mirror did not return a download link. Check your CDK or select another source."},
+    "下载超时，请稍后重试。": {"en": "The download timed out. Please try again."},
+    "更新数据超过大小上限。": {"en": "The update response exceeds the size limit."},
+    "新版启动失败，已恢复并重新启动原版 Foxo。": {"en": "The update failed to start. The previous Foxo executable was restored and relaunched."},
+    "已恢复原版 Foxo.exe，请手动启动。": {"en": "The previous Foxo.exe was restored. Open it to restart."},
+    "新版启动超时，无法确认它已退出。请关闭 Foxo 后从 previous.exe 恢复。": {"en": "Startup timed out. Close Foxo before restoring previous.exe from .foxo-client-update."},
+    "无法恢复正在使用的 Foxo.exe。关闭程序后可从 previous.exe 恢复。": {"en": "Foxo.exe is still in use. Close it before restoring previous.exe from .foxo-client-update."},
+    "无法确认原进程已经退出，请关闭 Foxo 后重试。": {"en": "Could not confirm the previous process has exited. Close Foxo and try again."},
+    "替换失败，已恢复原版 Foxo.exe。": {"en": "Replacement failed. The previous Foxo.exe has been restored."},
+    '词库已安装，下次启动使用新版。': {'en': 'Glossary installed. Restart to use it.'},
+    '更新涉及的现有词库会备份，重启后使用新版。': {'en': 'Affected glossaries will be backed up. Restart to use the update.'},
+    '可用版本 {version}': {'en': 'Available version {version}'},
+    '已是当前版本。': {'en': 'You are up to date.'},
+    '已下载 {size:.1f} MiB': {'en': 'Downloaded {size:.1f} MiB'},
+    '更新未完成。请检查网络、发行清单和目录权限，可重选本地清单或直连源。': {'en': 'Update incomplete. Check the network, manifest and folder permissions, or select another source.'},
+    '发布版本已变化，请重新检查后确认安装。': {'en': 'The release has changed. Check again before installing.'},
+    '正在检查版本…': {'en': 'Checking version…'},
+    '正在准备更新…': {'en': 'Preparing update…'},
+    '请在便携版 Foxo.exe 中安装客户端更新。': {'en': 'Open the portable Foxo.exe to install an update.'},
+    '选择发行者提供的清单': {'en': 'Choose the publisher’s manifest'},
+    '安装词库': {'en': 'Install glossary'},
+    '安装并重启': {'en': 'Install and restart'},
+    '当前版本 {version}': {'en': 'Installed version {version}'},
+    '安装': {'en': 'Install'},
+    '直连源': {'en': 'Direct source'},
+    '本地清单': {'en': 'Local manifest'},
+    '检查版本': {'en': 'Check version'},
+    '已配置更新源时，在启动时检查版本': {'en': 'Check for updates at startup'},
+    '请求完整词库包': {'en': 'Request the full glossary'},
+    '日中词库': {'en': 'Japanese–Chinese glossary'},
+    '检查更新': {'en': 'Check for updates'},
+    '下载需要个人 CDK，仅本次运行使用': {'en': 'Enter your personal CDK to download (this session only)'},
+    'Mirror 酱（国内镜像）': {'en': 'MirrorChyan (China mirror)'},
+    '软件下载源': {'en': 'Software download source'},
+    '软件更新': {'en': 'Software updates'},
+    'PP-OCRv6 medium 日文专项': {'en': 'PP-OCRv6 medium Japanese UI'},
+    'PP-OCRv5 server 日文专项': {'en': 'PP-OCRv5 server Japanese UI'},
+    'PP-OCRv5 mobile（日文轻量）': {'en': 'PP-OCRv5 mobile (Japanese lightweight)'},
+    'PP-OCRv6 small（CPU 快速）': {'en': 'PP-OCRv6 small (fast CPU)'},
+    '界面语言（重启后生效）': {'en': 'Interface language (restart to apply)'},
+    # ===== 品牌 / 通用 =====
+    'Foxo': {'en': 'Foxo'},
+    '时译': {'en': 'Foxo'},
+    'Foxo - 实时游戏原地翻译': {'en': 'Foxo - Real-time Game Overlay Translator'},
+    'F6 开关翻译 · F7 显隐覆盖层 · F8 强制刷新': {
+        'en': 'F6 Toggle · F7 Hide/Show Overlay · F8 Refresh'
+    },
+    '显示/隐藏覆盖层（游戏内一键隐身）': {'en': 'Show/Hide Overlay (Quick Toggle In-Game)'},
+    '立即强制刷新当前画面翻译': {'en': 'Force Refresh Current Screen'},
+    'OCR 引擎': {'en': 'OCR Engine'},
+    'RapidOCR (ONNX 本地)': {'en': 'RapidOCR (Local ONNX)'},
+    '原位底色采样融合': {'en': 'Adaptive UI Color Blending'},
+    '自动采样原 UI 背景色并匹配高对比黑/白字色，自然融入游戏按钮与面板': {
+        'en': 'Automatically sample original UI background color and pick high-contrast text color'
+    },
+    '显示弹层边框': {'en': 'Show Overlay Border'},
+    '关闭思考模式（低延迟直出）': {'en': 'Disable Thinking Mode (Low Latency)'},
+    '注入游戏术语词典（触发 Prompt Cache）': {'en': 'Inject Game Glossary (Prompt Cache Friendly)'},
+    '显示/隐藏覆盖层 (F7)': {'en': 'Show/Hide Overlay (F7)'},
+    '强制刷新画面 (F8)': {'en': 'Force Refresh (F8)'},
+    '原文术语，如 攻撃力 / キボ / Headshot': {'en': 'Source term, e.g. 攻撃力 / Headshot'},
+    '中文译名，如 攻击力 / 奇波 / 爆头': {'en': 'Target term, e.g. 攻击力 / 爆头'},
+    '原文：': {'en': 'Source:'},
+    '译文：': {'en': 'Target:'},
+    '请填写原文和译文术语': {'en': 'Please enter both source and target terms'},
+    '术语 "{src}" 已存在，是否覆盖？': {'en': 'Term "{src}" already exists. Overwrite?'},
+    '游戏词库包:': {'en': 'Game Pack:'},
+    '无（仅使用通用词典）': {'en': 'None (Global Glossary Only)'},
+    '编辑词库 / 技能直替': {'en': 'Edit Glossary / Direct Replace'},
+    '游戏词库与直替管理': {'en': 'Game Packs & Direct Replacement'},
+    '编辑目标：': {'en': 'Target:'},
+    '导入 CSV/TSV': {'en': 'Import CSV/TSV'},
+    '导入词库 (CSV/TSV/JSON)': {'en': 'Import (CSV/TSV/JSON)'},
+    '选择 CSV/TSV/JSON 词条文件': {'en': 'Select CSV/TSV/JSON Pack File'},
+    '请先选择一个游戏词库包再批量导入词条': {'en': 'Please select a game pack first before batch importing'},
+    '专有名词术语': {'en': 'Proper Nouns / Terms'},
+    '技能 / 装备描述直替': {'en': 'Skill / Equipment Direct Replace'},
+    '添加术语': {'en': 'Add Term'},
+    '保存直替词条': {'en': 'Save Direct Entry'},
+    '分类/备注：': {'en': 'Category / Note:'},
+    '原文描述：': {'en': 'Source Description:'},
+    '中文直替：': {'en': 'Direct Translation:'},
+    '通用全局词典 (game_dict.json)': {'en': 'Global Glossary (game_dict.json)'},
+    '导入成功': {'en': 'Import Successful'},
+    '已成功导入 {n} 条词条并保存！': {'en': 'Imported and saved {n} entries!'},
+    '添加游戏中的固定术语（角色名、技能名、UI 按钮等）：精确匹配时 0ms 秒出，AI 翻译时自动注入词典前缀。': {
+        'en': 'Add fixed game terms (names, skills, UI buttons): instant 0ms match + injected into AI system prompt.'
+    },
+    '设置': {'en': 'Settings'},
+    '确定': {'en': 'OK'},
+    '取消': {'en': 'Cancel'},
+    '是': {'en': 'Yes'},
+    '否': {'en': 'No'},
+    '应用': {'en': 'Apply'},
+    '关闭': {'en': 'Close'},
+    '保存': {'en': 'Save'},
+    '完成': {'en': 'Finish'},
+    '提示': {'en': 'Tip'},
+    '错误': {'en': 'Error'},
+    '警告': {'en': 'Warning'},
+
+
+    # ===== 主窗口 =====
+    '日语 → 简体中文': {'en': 'Japanese → Simplified Chinese'},
+    '选择翻译模式': {'en': 'Select Translation Mode'},
+    '全屏翻译': {'en': 'Fullscreen'},
+    '翻译整个屏幕内容': {'en': 'Translate entire screen'},
+    '应用窗口翻译': {'en': 'App Window'},
+    '翻译指定窗口内容': {'en': 'Translate a specific window'},
+    '选取翻译': {'en': 'Region'},
+    '框选区域进行翻译': {'en': 'Select an area to translate'},
+    '一句话模式': {'en': 'Single sentence'},
+    '框内所有文本合并为一句翻译': {'en': 'Merge all text in region into one sentence'},
+    '重新选框': {'en': 'Reselect region'},
+    '目标窗口已关闭，请重新选择窗口': {'en': 'Target window closed. Select a window again.'},
+    '请选择要翻译的窗口': {'en': 'Select a window to translate.'},
+    '重新选择窗口': {'en': 'Reselect window'},
+    '▶  开始翻译': {'en': '▶  Start Translation'},
+    '⏹  停止翻译': {'en': '⏹  Stop Translation'},
+    '已停止': {'en': 'Stopped'},
+    '准备中...': {'en': 'Preparing...'},
+    '翻译中...': {'en': 'Translating...'},
+    'F6 切换翻译': {'en': 'F6 toggle'},
+    '已选区域: {w}×{h}  点击「开始翻译」': {
+        'en': 'Region: {w}×{h}  Click "Start Translation"'
+    },
+    '未找到可用窗口': {'en': 'No available windows found'},
+    '请选择要翻译的窗口：': {'en': 'Select a window to translate:'},
+    '选择应用窗口': {'en': 'Select App Window'},
+    '双击或选中要翻译的游戏窗口': {'en': 'Double-click or select a game window to translate'},
+    '输入关键词筛选窗口...': {'en': 'Filter windows by keyword...'},
+    '确定绑定': {'en': 'Bind Window'},
+    '已绑定: {title}': {'en': 'Bound: {title}'},
+
+
+    # ===== 翻译模式预设 =====
+    '性能': {'en': 'Performance'},
+    '综合': {'en': 'Balanced'},
+    '精细': {'en': 'Accurate'},
+    '性能模式：最快翻译速度，降低 OCR 负载': {
+        'en': 'Performance: fastest speed, lower OCR load'
+    },
+    '综合模式：平衡速度与准确度（推荐）': {
+        'en': 'Balanced: speed and accuracy (recommended)'
+    },
+    '精细模式：最高准确度，高分辨率 OCR': {
+        'en': 'Accurate: highest accuracy, high-res OCR'
+    },
+    '推荐': {'en': 'Recommended'},
+
+
+    # ===== 设置页导航 =====
+    '常规': {'en': 'General'},
+    '翻译源': {'en': 'Providers'},
+    '性能': {'en': 'Performance'},
+    '界面': {'en': 'Interface'},
+    '返回': {'en': 'Back'},
+
+
+    # ===== 设置页 - 常规 =====
+    '翻译预设': {'en': 'Translation Preset'},
+    '选择预设后会自动调整下方参数，也可手动微调': {
+        'en': 'Selecting a preset auto-adjusts parameters below. Manual tuning also available.'
+    },
+    '截图与识别引擎': {'en': 'Capture & OCR Engine'},
+    '截图引擎': {'en': 'Screenshot Engine'},
+    '剪贴板翻译失败': {'en': 'Clipboard translation failed'},
+    'F10 剪贴板中译日，未命中词库时发送给 AI（重启后生效）': {'en': 'F10 Chinese to Japanese via glossary or AI (restart required)'},
+    '经典': {'en': 'Classic'},
+    '浅暖杏': {'en': 'Light Apricot'},
+    '界面配色': {'en': 'Color theme'},
+    '本地诊断日志（重启后生效）': {'en': 'Local diagnostic logs (restart to apply)'},
+    'WGC 窗口': {'en': 'WGC Window'},
+    'DXGI 高速（推荐）': {'en': 'DXGI Fast (Recommended)'},
+    'mss 兼容（旧方案）': {'en': 'mss Compatible (Legacy)'},
+    '翻译结果缓存': {'en': 'Translation Cache'},
+    '菜单预测': {'en': 'Menu prediction'},
+    '记住本次翻译中出现过的菜单，先显示匹配的译文，再识别变化区域': {
+        'en': 'Remember menus for this session. Show matching translations first, then scan changes.'},
+    '增量 OCR': {'en': 'Incremental OCR'},
+    '多尺度识别': {'en': 'Multi-scale Recognition'},
+    '时空滤波': {'en': 'Temporal-Spatial Filter'},
+    '确认帧数': {'en': 'Confirm Frames'},
+    '脏矩形网格大小': {'en': 'Dirty Rect Grid Size'},
+    '脏矩形 MAD 阈值': {'en': 'Dirty Rect MAD Threshold'},
+    '多尺度检测宽度': {'en': 'Multi-scale Detect Width'},
+
+
+    # ===== 设置页 - 翻译源 =====
+    '当前翻译源': {'en': 'Current Provider'},
+    'API 配置': {'en': 'API Configuration'},
+    '测试翻译': {'en': 'Test Translation'},
+    '测试结果': {'en': 'Test Result'},
+    'AppID': {'en': 'AppID'},
+    '密钥': {'en': 'Secret Key'},
+    'API Key': {'en': 'API Key'},
+    '模型': {'en': 'Model'},
+    '接口地址': {'en': 'Endpoint URL'},
+    '源语言': {'en': 'Source Language'},
+    '目标语言': {'en': 'Target Language'},
+    '自动检测': {'en': 'Auto Detect'},
+
+
+    # ===== 设置页 - 性能 =====
+    'OCR 预热': {'en': 'OCR Warmup'},
+    '启动后台线程提前加载 OCR 模型，避免首次翻译卡顿': {
+        'en': 'Preload OCR model in background to avoid first-translation lag'
+    },
+    '画面变化检测': {'en': 'Frame Change Detection'},
+    '全屏模式下仅在画面变化时重新翻译，节省资源': {
+        'en': 'Only retranslate when screen changes (fullscreen mode), saves resources'
+    },
+    '动态循环间隔': {'en': 'Dynamic Loop Interval'},
+    '根据处理速度动态调整截图间隔': {
+        'en': 'Dynamically adjust screenshot interval based on processing speed'
+    },
+    '过滤 URL/代码': {'en': 'Filter URL/Code'},
+    '过滤 URL、路径、代码符号等无意义内容': {
+        'en': 'Filter URLs, paths, code symbols and other meaningless content'
+    },
+    'OCR 参数': {'en': 'OCR Parameters'},
+    '循环速度': {'en': 'Loop Speed'},
+    '段落合并': {'en': 'Paragraph Merge'},
+
+
+    # ===== 设置页 - 界面 =====
+    '翻译弹层样式': {'en': 'Overlay Style'},
+    '字号比例': {'en': 'Font Scale'},
+    '弹层背景透明度': {'en': 'Overlay Opacity'},
+    '弹层背景圆角大小': {'en': 'Overlay Border Radius'},
+    '水平内边距': {'en': 'Horizontal Padding'},
+    '垂直内边距': {'en': 'Vertical Padding'},
+    '最小间距': {'en': 'Min Gap'},
+    '位置容差': {'en': 'Position Tolerance'},
+    '匹配原文字号': {'en': 'Match original font size'},
+
+
+    # ===== 初始化 =====
+    '初始化': {'en': 'Initialize'},
+    '确定要将所有设置恢复为默认值吗？\n\n此操作会重置：\n• 翻译源设置\n• 性能参数（OCR、循环、合并）\n• 界面样式（字号、边距、圆角）\n\n翻译源密钥也会被清空，请提前备份。': {
+        'en': 'Are you sure you want to reset all settings to defaults?\n\nThis will reset:\n• Translation provider settings\n• Performance parameters (OCR, loop, merge)\n• Interface style (font, padding, radius)\n\nAPI keys will also be cleared. Please back up first.'
+    },
+    '已初始化': {'en': 'Initialized'},
+    '所有设置已恢复为默认值。': {'en': 'All settings have been restored to defaults.'},
+
+
+    # ===== 欢迎引导 =====
+    '选择翻译预设': {'en': 'Choose translation preset'},
+    '完成设置，开始使用': {'en': 'Setup complete, start using'},
+    '已保存您的偏好设置': {'en': 'Your preferences have been saved'},
+
+
+    # ===== 托盘菜单 =====
+    '显示主窗口': {'en': 'Show Main Window'},
+    '退出': {'en': 'Quit'},
+
+
+    # ===== 翻译源名称（与 translation.py 中 PROVIDERS 对应）=====
+    'AI 翻译': {'en': 'AI Translation'},
+    '百度翻译': {'en': 'Baidu Translate'},
+    '有道翻译': {'en': 'Youdao Translate'},
+    'DeepL': {'en': 'DeepL'},
+    'MyMemory 免费': {'en': 'MyMemory Free'},
+    'Google 免费（需代理）': {'en': 'Google Free (proxy required)'},
+
+
+    # ===== 语言代码显示名 =====
+    '自动': {'en': 'Auto'},
+    '英语': {'en': 'English'},
+    '日语': {'en': 'Japanese'},
+    '韩语': {'en': 'Korean'},
+    '中文': {'en': 'Chinese'},
+    '法语': {'en': 'French'},
+    '德语': {'en': 'German'},
+    '西班牙语': {'en': 'Spanish'},
+
+
+    # ===== 设置页 - 补充 =====
+    '← 返回': {'en': '← Back'},
+    '初始化': {'en': 'Initialize'},
+    '翻译引擎': {'en': 'Translation Engine'},
+    'API 密钥': {'en': 'API Key'},
+    '地址': {'en': 'URL'},
+    '快速预设:': {'en': 'Quick Presets:'},
+    '快捷预设（一键填充接口与模型）': {'en': 'Quick Presets (One-click URL & Model)'},
+    '预设': {'en': 'Preset'},
+    '默认模型': {'en': 'Default Model'},
+    '自定义配置': {'en': 'Custom'},
+    '共 {n} 项': {'en': '{n} presets'},
+    '收起': {'en': 'Collapse'},
+    '百炼 Qwen-Flash': {'en': 'DashScope Qwen-Flash'},
+    '百炼 Qwen-MT': {'en': 'DashScope Qwen-MT'},
+    'DeepSeek Flash': {'en': 'DeepSeek Flash'},
+    '豆包': {'en': 'Doubao'},
+    '本地 Ollama': {'en': 'Local Ollama'},
+    'OpenAI': {'en': 'OpenAI'},
+    'OpenRouter': {'en': 'OpenRouter'},
+    'OpenCode Zen': {'en': 'OpenCode Zen'},
+    'Google Gemini': {'en': 'Google Gemini'},
+    'xAI Grok': {'en': 'xAI Grok'},
+    'OpenDesign Go': {'en': 'OpenDesign Go'},
+    '获取列表': {'en': 'Fetch Models'},
+    '获取中...': {'en': 'Fetching...'},
+    '可手动输入或点击右侧获取官方列表': {'en': 'Type model ID or click Fetch Models'},
+    '正在获取官方模型列表...': {'en': 'Fetching official model list...'},
+    '已获取 {n} 个模型，可下拉选择或手动输入': {'en': 'Loaded {n} models. Pick from list or type manually'},
+    '获取失败：{err}': {'en': 'Fetch failed: {err}'},
+    '✓ 此翻译源无需配置 API Key，可直接使用': {
+        'en': '✓ This provider requires no API Key. Ready to use.'
+    },
+    '邮箱': {'en': 'Email'},
+    '选填：输入邮箱将每日免费额度提至 50,000 字符（无需注册）': {
+        'en': 'Optional: enter email to boost free quota to 50,000 chars/day (no signup)'
+    },
+    '当前档位：匿名模式（5,000 字符/天）。填写任意有效邮箱即可免费扩容 10 倍。': {
+        'en': 'Current tier: Anonymous (5,000 chars/day). Enter any valid email for 10x free quota.'
+    },
+    '✓ 邮箱格式有效，已启用高配额模式（50,000 字符/天）': {
+        'en': '✓ Valid email format. High-quota mode enabled (50,000 chars/day).'
+    },
+    '⚠ 邮箱格式不正确，请求时将暂按匿名模式（5,000 字符/天）发送': {
+        'en': '⚠ Invalid email format. Requests will fall back to anonymous mode (5,000 chars/day).'
+    },
+    '百度 AppID': {'en': 'Baidu AppID'},
+    '百度 Secret Key': {'en': 'Baidu Secret Key'},
+    '有道 AppID（应用ID）': {'en': 'Youdao AppID'},
+    '有道 Secret Key（应用密钥）': {'en': 'Youdao Secret Key'},
+    '注册地址：https://ai.youdao.com/console/  免费额度 48 万字符/月': {
+        'en': 'Register: https://ai.youdao.com/console/  Free quota: 480K chars/month'
+    },
+
+
+    # ===== 预设方案描述 =====
+    '最快翻译速度，降低 OCR 分辨率与检测灵敏度': {
+        'en': 'Fastest speed, lower OCR resolution and detection sensitivity'
+    },
+    '极速低占用，0.75x 轻量 OCR + 小分片并发上屏': {
+        'en': 'Fastest and lightweight: 0.75x OCR + small parallel batches'
+    },
+    '速度与准确度平衡，适合大多数场景': {
+        'en': 'Balanced speed and accuracy, suitable for most scenarios'
+    },
+    '原生分辨率与响应速度均衡，适合大多数游戏场景': {
+        'en': 'Balanced native resolution and speed for most games'
+    },
+    '最高准确度，高分辨率 OCR，严格检测': {
+        'en': 'Highest accuracy, high-res OCR, strict detection'
+    },
+    '小字与复杂背景增强，1.5x 放大锐化 OCR + 2帧稳定确认': {
+        'en': 'Enhanced for tiny text: 1.5x sharpened OCR + 2-frame confirm'
+    },
+    '选择预设方案，一键应用对应的性能与翻译参数': {
+        'en': 'Choose a preset to apply performance and translation parameters'
+    },
+    '点击选择预设方案，自动覆盖性能页中的相关参数。': {
+        'en': 'Click to select a preset. Related parameters in the Performance tab will be overridden.'
+    },
+
+
+    # ===== 截图与识别引擎 =====
+    '可用': {'en': 'Available'},
+    '未安装': {'en': 'Not Installed'},
+    '缓存可用': {'en': 'Cache Available'},
+    '缓存缺失': {'en': 'Cache Missing'},
+    '多尺度可用': {'en': 'Multi-scale Available'},
+    '多尺度缺失': {'en': 'Multi-scale Missing'},
+    '通过 DXGI 高速截图、本地 OCR 识别、局部脏矩形增量更新与 SQLite 缓存，在全屏和游戏窗口模式下实现「固定 UI 稳住不闪 + 详情实时刷新」。': {
+        'en': 'Combines DXGI fast capture, local OCR, dirty-rect incremental updates, and SQLite cache for stable UI overlays and real-time updates in fullscreen and windowed modes.'
+    },
+    '未安装 dxcam，无法使用 DXGI 引擎': {
+        'en': 'dxcam not installed. DXGI engine unavailable.'
+    },
+    '依赖模块未安装，无法启用': {
+        'en': 'Dependency not installed. Cannot enable.'
+    },
+    'SQLite 持久化缓存翻译结果，重复内容 0 延迟': {
+        'en': 'SQLite persistent cache for translation results. Zero latency for repeated content.'
+    },
+    '当前缓存：{size}（{entries} 条）': {
+        'en': 'Current cache: {size} ({entries} entries)'
+    },
+    '当前缓存：不可用': {
+        'en': 'Current cache: Unavailable'
+    },
+    '清除缓存': {
+        'en': 'Clear Cache'
+    },
+    '当前暂无可清除的缓存': {
+        'en': 'No cache to clear'
+    },
+    '确认清除翻译结果缓存？': {
+        'en': 'Confirm Clear Translation Cache?'
+    },
+    '当前缓存：{size}（共 {entries} 条记录）。\n\n清除翻译缓存会带来以下影响与风险：\n1. 历史译文全部丢失：已缓存的游戏文本需要重新请求翻译，无法再 0 延迟直接复用。\n2. 翻译速度明显变慢：再次进入相同游戏界面或对话时，需重新等待网络与 AI 响应，画面刷新延迟增加。\n3. 增加接口费用与额度消耗：使用付费 AI API（按 Token 计费）或有每日额度限制的免费翻译源时，重复内容将重新计费或扣减额度。\n4. 不可撤销：缓存数据库清空后无法恢复（不影响游戏词库包与软件设置）。\n\n确定要继续清除吗？': {
+        'en': 'Current cache: {size} ({entries} entries).\n\nClearing the translation cache has the following impacts and risks:\n1. All cached translations will be lost: previously translated game text must be translated again instead of instant 0ms reuse.\n2. Noticeably slower translation: revisiting the same game screens or dialogues will wait for network/AI responses again, increasing latency.\n3. Extra API cost and quota usage: paid AI APIs (billed per token) or rate-limited free providers will be charged or consume quota again for repeated text.\n4. Irreversible: cleared cache records cannot be recovered (game packs and app settings are not affected).\n\nAre you sure you want to continue?'
+    },
+    '缓存已清除': {
+        'en': 'Cache Cleared'
+    },
+    '翻译结果缓存已清空，已释放 {size}（原 {entries} 条记录）。': {
+        'en': 'Translation cache cleared. Freed {size} ({entries} entries removed).'
+    },
+    '清除失败': {
+        'en': 'Clear Failed'
+    },
+    '清除翻译缓存时出错：{err}': {
+        'en': 'Failed to clear translation cache: {err}'
+    },
+    '增量 OCR（脏矩形）': {'en': 'Incremental OCR (Dirty Rect)'},
+    '仅识别屏幕变化区域，全屏翻译速度提升显著': {
+        'en': 'Only recognizes changed screen areas. Significantly speeds up fullscreen translation.'
+    },
+    '低分辨率快速检测 + 小字体区域高清重识别': {
+        'en': 'Low-res fast detection + high-res re-recognition for small font areas'
+    },
+    '连续多帧确认文本稳定性，过滤 OCR 单帧抖动': {
+        'en': 'Confirms text stability across multiple frames, filtering single-frame OCR jitter'
+    },
+
+
+    # ===== 性能页滑块 =====
+    '时空滤波确认帧数': {'en': 'Temporal Filter Confirm Frames'},
+    '连续多少帧识别到相同文本才输出；1=立即输出，3=最稳定但延迟略增': {
+        'en': 'Consecutive frames with same text before output. 1=instant, 3=most stable but slightly delayed'
+    },
+    '增量 OCR 的检测网格大小；越小越精细但 CPU 占用更高': {
+        'en': 'Detection grid size for incremental OCR. Smaller = finer but higher CPU usage'
+    },
+    '像素差均值超过此值才判定为变化；越小越敏感，越大越抗噪': {
+        'en': 'Pixel difference threshold for change detection. Smaller = more sensitive, larger = more noise-resistant'
+    },
+    '低分辨率检测阶段的目标宽度；越小越快但可能漏小字': {
+        'en': 'Target width for low-res detection. Smaller = faster but may miss small text'
+    },
+    'OCR 参数 - 全屏模式': {'en': 'OCR Parameters - Fullscreen'},
+    '分辨率上限 (像素)': {'en': 'Max Resolution (px)'},
+    '更小 = 更快，但可能降低小字识别率；1088~1280 为推荐范围': {
+        'en': 'Smaller = faster, but may reduce small text recognition. Recommended: 1088-1280'
+    },
+    '检测阈值 (box_thresh)': {'en': 'Detection Threshold (box_thresh)'},
+    '越高 = 越快但可能漏字；0.50~0.65 为推荐范围': {
+        'en': 'Higher = faster but may miss text. Recommended: 0.50-0.65'
+    },
+    '框扩展比 (unclip_ratio)': {'en': 'Box Expansion Ratio (unclip_ratio)'},
+    '检测框扩展倍数；1.5~2.0 为推荐范围': {
+        'en': 'Detection box expansion factor. Recommended: 1.5-2.0'
+    },
+    '文本置信度 (text_score)': {'en': 'Text Confidence (text_score)'},
+    '低于此值的识别结果被过滤；0.40~0.55 为推荐范围': {
+        'en': 'Results below this value are filtered. Recommended: 0.40-0.55'
+    },
+    '结果过滤阈值 (conf)': {'en': 'Result Filter Threshold (conf)'},
+    'OCR 置信度低于此值的结果被丢弃；0.30~0.50 为推荐范围': {
+        'en': 'OCR results below this confidence are discarded. Recommended: 0.30-0.50'
+    },
+    'OCR 参数 - 字幕模式（选区/窗口）': {'en': 'OCR Parameters - Subtitle (Region/Window)'},
+    '字幕区域小，640~960px 足够且更快': {
+        'en': 'Subtitle areas are small. 640-960px is sufficient and faster'
+    },
+    '字幕字体大，可用高阈值加速；0.60~0.70 为推荐范围': {
+        'en': 'Subtitle fonts are large. Higher threshold speeds up. Recommended: 0.60-0.70'
+    },
+    '字幕字体大，减少框扩展加速；1.3~1.8 为推荐范围': {
+        'en': 'Subtitle fonts are large. Less expansion speeds up. Recommended: 1.3-1.8'
+    },
+    '0.45~0.55 为推荐范围': {'en': 'Recommended: 0.45-0.55'},
+    '字幕模式循环间隔 (ms)': {'en': 'Subtitle Loop Interval (ms)'},
+    '选区/窗口模式的基础检测间隔；越小越快但 CPU 占用越高': {
+        'en': 'Base detection interval for region/window mode. Smaller = faster but higher CPU'
+    },
+    '全屏模式循环间隔 (ms)': {'en': 'Fullscreen Loop Interval (ms)'},
+    '全屏模式的基础检测间隔': {'en': 'Base detection interval for fullscreen mode'},
+    '画面变化敏感度 (MAD阈值)': {'en': 'Frame Change Sensitivity (MAD Threshold)'},
+    '全屏模式专用；越小越敏感（2=极敏感，8=迟钝）；字幕模式跳过此检测': {
+        'en': 'Fullscreen only. Smaller = more sensitive (2=very sensitive, 8=sluggish). Skipped in subtitle mode.'
+    },
+    '帧确认数': {'en': 'Frame Confirm Count'},
+    '连续多少帧变化才触发翻译；1=立即触发，2=避免单帧噪声；字幕模式固定为1': {
+        'en': 'Consecutive changed frames before translation. 1=instant, 2=avoids single-frame noise. Fixed to 1 in subtitle mode.'
+    },
+    '段落合并算法': {'en': 'Paragraph Merge Algorithm'},
+    '相对行距阈值 (rel_gap)': {'en': 'Relative Line Gap Threshold (rel_gap)'},
+    '行距/行高的最大比值；1.0=紧贴，1.5=宽松，2.0=极宽松；越大越容易合并': {
+        'en': 'Max ratio of line gap to line height. 1.0=tight, 1.5=loose, 2.0=very loose. Larger = easier to merge.'
+    },
+    '硬断阈值 (hard_cut)': {'en': 'Hard Break Threshold (hard_cut)'},
+    '行距超过此值时绝对断开；应大于相对行距阈值': {
+        'en': 'Absolute break when line gap exceeds this value. Should be larger than relative gap threshold.'
+    },
+    '左缩进差阈值 (rel_indent)': {'en': 'Left Indent Diff Threshold (rel_indent)'},
+    '左缩进差/行高的最大比值；1.5=允许1.5倍行高的缩进差': {
+        'en': 'Max ratio of indent diff to line height. 1.5=allows 1.5x line height indent diff.'
+    },
+    '字号差阈值 (size_diff)': {'en': 'Font Size Diff Threshold (size_diff)'},
+    '相邻行字号差最大比值；0.4=允许40%字号差异': {
+        'en': 'Max font size ratio between adjacent lines. 0.4=allows 40% size difference.'
+    },
+    '水平重叠阈值 (x_overlap)': {'en': 'Horizontal Overlap Threshold (x_overlap)'},
+    '相邻行水平重叠最小比值；0.45=需45%重叠才合并': {
+        'en': 'Min horizontal overlap ratio between adjacent lines. 0.45=requires 45% overlap to merge.'
+    },
+    '{v}帧': {'en': '{v} frames'},
+
+
+    # ===== 界面页补充 =====
+    '匹配原字体大小': {'en': 'Match Original Font Size'},
+    '背景不透明度': {'en': 'Background Opacity'},
+    '弹层背景透明度，值越大越不透明；85% 为默认': {
+        'en': 'Overlay background transparency. Higher = more opaque. Default: 85%'
+    },
+    '翻译文字大小缩放；100% = 与原字号完全一致': {
+        'en': 'Translation text size scale. 100% = same as original'
+    },
+    '背景圆角': {'en': 'Background Radius'},
+    '弹层背景圆角大小；0 = 直角，10 = 中等圆角': {
+        'en': 'Overlay background corner radius. 0=square, 10=medium round'
+    },
+    '水平边距 (X)': {'en': 'Horizontal Padding (X)'},
+    '弹层左右内边距；值越大越宽': {
+        'en': 'Left/right padding of overlay. Larger = wider'
+    },
+    '垂直边距 (Y)': {'en': 'Vertical Padding (Y)'},
+    '弹层上下内边距；值越大越高': {
+        'en': 'Top/bottom padding of overlay. Larger = taller'
+    },
+    '弹层最小间距': {'en': 'Overlay Min Gap'},
+    '相邻弹层之间的最小距离；防止叠加': {
+        'en': 'Min distance between adjacent overlays. Prevents overlapping.'
+    },
+    '位置复用容差': {'en': 'Position Reuse Tolerance'},
+    '同位置文字判定距离；值越大越容易复用旧标签（减少闪烁）': {
+        'en': 'Distance threshold for same-position text. Larger = easier to reuse old labels (less flicker)'
+    },
+    '快捷键': {'en': 'Shortcuts'},
+    '开始/停止翻译': {'en': 'Start/Stop Translation'},
+    '停止当前翻译任务': {'en': 'Stop current translation task'},
+
+
+    # ===== 托盘与状态补充 =====
+    '时译 - 实时屏幕翻译': {'en': 'ShiYi - Real-time Translation'},
+    '显示设置窗口': {'en': 'Show Settings Window'},
+    '开始/停止翻译 (F6)': {'en': 'Start/Stop Translation (F6)'},
+    '已最小化到托盘': {'en': 'Minimized to tray'},
+    '翻译中': {'en': 'Translating'},
+    '已隐身': {'en': 'Hidden'},
+    '隐藏覆盖层': {'en': 'Hide Overlay'},
+    '显示覆盖层': {'en': 'Show Overlay'},
+    '强制刷新画面': {'en': 'Force Refresh'},
+    '翻译进度 {done}/{total} ({pct}%)': {'en': 'Progress {done}/{total} ({pct}%)'},
+    '错误: {err}': {'en': 'Error: {err}'},
+    '🔄  重新选框': {'en': '🔄  Reselect region'},
+    '🔄  重新选择窗口': {'en': '🔄  Reselect window'},
+
+
+    # ===== 开发者页 =====
+    '确认恢复出厂设置？': {'en': 'Confirm Factory Reset?'},
+    '此操作将清空所有设置和翻译缓存。\n\n请确认：\n• 所有翻译源 API 密钥将被删除\n• 所有自定义参数将恢复默认\n• 翻译缓存数据库将清空\n\n此操作无法撤销，是否继续？': {
+        'en': 'This will clear all settings and translation cache.\n\nConfirm:\n• All API keys will be deleted\n• All custom parameters restored to defaults\n• Translation cache database will be cleared\n\nThis cannot be undone. Continue?'
+    },
+    '已恢复出厂设置': {'en': 'Factory Reset Complete'},
+    '所有设置已恢复为默认值。': {
+        'en': 'All settings have been restored to defaults.'
+    },
+    '配置 AI 兼容接口、游戏术语词库与免费翻译源': {
+        'en': 'Configure AI-compatible endpoints, game glossaries, and free providers'
+    },
+    '调整原位覆盖层外观、边距、容差与全局热键说明': {
+        'en': 'Customize overlay appearance, padding, reuse tolerance, and hotkeys'
+    },
+    '调优 DXGI 截屏、OCR 引擎、脏矩形检测与段落合并': {
+        'en': 'Tune DXGI capture, OCR engines, dirty-rect detection, and paragraph merging'
+    },
+    '一键切换场景预设，自动同步性能与识别参数': {
+        'en': 'Switch scene presets to sync performance and OCR parameters in one click'
+    },
+    '已为你推荐均衡预设，点击卡片即可立即应用并同步至性能页。': {
+        'en': 'Recommended balanced preset is active; click any card to apply immediately.'
+    },
+
+    # ===== 设置模式（简约 / 专业）=====
+    '简约': {'en': 'Simple'},
+    '专业': {'en': 'Pro'},
+    '切换设置模式：简约模式仅保留常用设置，专业模式显示全部底层参数': {
+        'en': 'Switch settings view: Simple keeps common options, Pro shows all advanced parameters'
+    },
+    '常用引擎设置': {'en': 'Core Engine Settings'},
+    '默认配置已针对主流游戏优化；仅在出现黑屏或识别异常时调整引擎。': {
+        'en': 'Defaults are tuned for most games. Change engines only if you hit black screen or OCR issues.'
+    },
+    '选择常用截屏与 OCR 引擎，更多底层参数请切换至专业模式': {
+        'en': 'Choose core capture and OCR engines. Switch to Pro mode for fine-grained tuning'
+    },
+    '调整原位覆盖层外观、字号与全局热键说明': {
+        'en': 'Customize overlay appearance, font scale, and global hotkeys'
+    },
+    '当前为简约模式，已内置《蓝色星原》最优默认参数并隐藏底层微调项；如需精细调节，请在左下角切换至「专业」模式。': {
+        'en': 'Simple mode uses built-in defaults tuned for Azur Promilia and hides low-level parameters. Switch to Pro mode at bottom-left for fine tuning.'
+    },
+    '简约模式已隐藏圆角、边距与位置容差等微调项，可在左下角切换至「专业」模式调节。': {
+        'en': 'Simple mode hides corner radius, padding, and reuse tolerance controls. Switch to Pro mode at bottom-left to adjust them.'
+    },
+    '恢复默认': {'en': 'Reset Defaults'},
+
+    # ===== 词库与直替管理交互列表 =====
+    '{name} ({t}词/{e}段)': {'en': '{name} ({t} terms / {e} entries)'},
+    '当前包：{t} 条专有名词 / 已启用 {en}/{e} 条直替描述': {
+        'en': 'Active pack: {t} terms / {en}/{e} direct entries enabled'
+    },
+    '中文参考库（配对直替）': {'en': 'CN Reference Library'},
+    '搜索原文或译文...': {'en': 'Search source or target term...'},
+    '编辑选中': {'en': 'Edit Selected'},
+    '删除选中': {'en': 'Delete Selected'},
+    '原文术语': {'en': 'Source Term'},
+    '中文译名': {'en': 'Target Term'},
+    '取消编辑': {'en': 'Cancel Edit'},
+    '保存修改': {'en': 'Save Changes'},
+    '编辑术语': {'en': 'Edit Term'},
+    '共 {n} 条': {'en': '{n} total'},
+    '{shown}/{total} 条': {'en': '{shown}/{total} items'},
+    '请先在表格中选中一条术语': {'en': 'Please select a term in the table first'},
+    '搜索备注、原文或中文直替...': {'en': 'Search note, source, or Chinese text...'},
+    '启用': {'en': 'On'},
+    '分类': {'en': 'Category'},
+    '名称 / 备注': {'en': 'Name / Note'},
+    '全部分类 ({n})': {'en': 'All Categories ({n})'},
+    '技能 ({n})': {'en': 'Skills ({n})'},
+    '灵子 ({n})': {'en': 'Animas ({n})'},
+    '装备 ({n})': {'en': 'Equipment ({n})'},
+    '道具 / 礼物 ({n})': {'en': 'Items / Gifts ({n})'},
+    '料理 / 奇波 / 界面 ({n})': {'en': 'Dishes / Kibo / UI ({n})'},
+    '技能': {'en': 'Skill'},
+    '灵子': {'en': 'Anima'},
+    '装备': {'en': 'Equipment'},
+    '道具': {'en': 'Item'},
+    '礼物': {'en': 'Gift'},
+    '料理': {'en': 'Dish'},
+    '奇波': {'en': 'Kibo'},
+    '鞍具': {'en': 'Saddle'},
+    '工具': {'en': 'Tool'},
+    '界面': {'en': 'UI'},
+    '全局词典不支持长描述': {'en': 'Global glossary has no long entries'},
+    '勾选启用该直替词条，取消勾选可临时停用': {
+        'en': 'Checked to enable this direct entry; uncheck to pause it'
+    },
+    '显示 {n} 条': {'en': 'Showing {n}'},
+    '请先在表格中选中一条直替词条': {'en': 'Please select a direct entry in the table first'},
+    '编辑直替词条': {'en': 'Edit Direct Entry'},
+    '收录官方 Wiki 中文资料，可按名称或效果快速查找，并一键带入「术语」或「描述直替」表单与日文原文配对。': {
+        'en': 'Official CN Wiki reference library. Search items/gear and pair them with JP text into Terms or Direct Entries.'
+    },
+    '搜索中文名称、效果、套装或获取方式...': {
+        'en': 'Search CN name, effect, set bonus, or source...'
+    },
+    '显示全部': {'en': 'Show All'},
+    '子类 / 稀有度': {'en': 'Type / Rarity'},
+    '官方中文描述': {'en': 'Official CN Description'},
+    '点击上方任意条目查看完整官方中文详情与配对按钮': {
+        'en': 'Click any row above to inspect full CN details and pairing actions'
+    },
+    '配对为名称术语': {'en': 'Pair as Term'},
+    '配对为描述直替': {'en': 'Pair as Description'},
+    '配对套装/特殊描述': {'en': 'Pair Set / Extra Info'},
+    '牵绊礼物 ({n})': {'en': 'Bond Gifts ({n})'},
+    '道具 ({n})': {'en': 'Items ({n})'},
+    '料理 ({n})': {'en': 'Dishes ({n})'},
+    '奇波 ({n})': {'en': 'Kibos ({n})'},
+    '鞍具与工具 ({n})': {'en': 'Saddles & Tools ({n})'},
+    '牵绊礼物': {'en': 'Bond Gift'},
+    '采集工具': {'en': 'Gathering Tool'},
+    '0 条': {'en': '0 items'},
+    '请先在顶部选择一个具体的游戏词库包（如 蓝色星原：旅谣）以查看对应中文参考库。': {
+        'en': 'Please select a specific game pack at the top (e.g. Azur Promilia) to view its CN reference library.'
+    },
+    '暂无参考库': {'en': 'No reference library'},
+    '当前词库包未附带中文参考库（data/references/<pack_id>.json）。': {
+        'en': 'No CN reference library found for this pack (data/references/<pack_id>.json).'
+    },
+    '显示前 {shown}/{total} 条': {'en': 'Showing {shown}/{total}'},
+    '主描述': {'en': 'Description'},
+    '套装效果': {'en': 'Set Bonus'},
+    '详细/特殊描述': {'en': 'Details / Flavor'},
+    '获取方式': {'en': 'Source'},
+    '套装/特效': {'en': 'Set/Effect'},
+
+    # ===== 界面动效 =====
+    '界面动效': {'en': 'UI Animations'},
+    '动效强度': {'en': 'Animation Intensity'},
+    '轻快': {'en': 'Snappy'},
+    '均衡': {'en': 'Balanced'},
+    '丰富': {'en': 'Rich'},
+    '调节页面切换、平滑滚动、卡片与按钮的动效丰富度': {
+        'en': 'Adjust fluidity and richness of transitions, smooth scrolling, cards, and buttons'
+    },
+
+    '词库和缓存未命中时使用备用 API': {'en': 'Use a backup API for glossary and cache misses'},
+    'API 地址': {'en': 'API URL'},
+    '模型名': {'en': 'Model name'},
+    '仅向此兼容 Chat Completions 的接口发送未命中的 OCR 文字。': {'en': 'Only unmatched OCR text is sent to this Chat Completions endpoint.'},
+    '保存备用 API 设置': {'en': 'Save backup API settings'},
+    '备用 API 设置已保存': {'en': 'Backup API settings saved'},
+    '请填写有效的备用 API 地址': {'en': 'Enter a valid backup API URL'},
+    '请填写备用 API 模型名': {'en': 'Enter a backup model name'},
+    '请填写备用 API Key': {'en': 'Enter a backup API key'},
+    # 翻译测速面板
+    '模型 {name}': {'en': 'Model {name}'},
+    '翻译源 {name}': {'en': 'Provider {name}'},
+    '翻译速度与效果测试': {'en': 'Translation Speed & Output Test'},
+    '首字延迟 (TTFT)': {'en': 'First Token (TTFT)'},
+    'Token 速度': {'en': 'Token Speed'},
+    '总耗时': {'en': 'Total Time'},
+    '响应延迟': {'en': 'Response Latency'},
+    '正在请求翻译，等待首字响应...': {'en': 'Requesting translation, waiting for first token...'},
+    '正在请求免费翻译接口...': {'en': 'Requesting free translation service...'},
+    '测试完成': {'en': 'Test completed'},
+    '测试失败：{err}': {'en': 'Test failed: {err}'},
+    '原文 (日语)': {'en': 'Source (Japanese)'},
+    '译文 (简体中文)': {'en': 'Translation (Simplified Chinese)'},
+    '等待返回...': {'en': 'Waiting for response...'},
+    '重新测试': {'en': 'Retest'},
+    '接口统计 ({n} tok)': {'en': 'API usage ({n} tok)'},
+    '估算 ({n} tok)': {'en': 'Estimated ({n} tok)'},
+    '非流式接口': {'en': 'Non-streaming'},
+    '首字响应': {'en': 'First token'},
+    '流式输出': {'en': 'Streaming'},
+
+    # ===== 首字延迟与模型状态 =====
+    '测试日译中效果': {'en': 'Test JA->ZH Translation'},
+    '测试中...': {'en': 'Testing...'},
+    '接口未返回译文': {'en': 'No translation returned'},
+
+    # ===== 关于与自动更新 =====
+    '当前版本': {'en': 'Current Version'},
+    # ===== 显卡加速 OCR 与 AI 高并发极速模式 =====
+    '自动推荐': {'en': 'Auto (Recommended)'},
+    'F8 在线复核：上传当前捕获范围至所选服务': {'en': 'F8 online OCR: send the captured area to the selected service'},
+    '百度智能云（自有中转）': {'en': 'Baidu AI Cloud (your relay)'},
+    '中转访问令牌（仅本次运行）': {'en': 'Relay access token (session only)'},
+    '请填写百度云中转访问令牌': {'en': 'Enter the Baidu relay access token'},
+    'Google Vision API Key（仅本次运行，也可设置 GOOGLE_VISION_API_KEY）': {'en': 'Google Vision API key (session only), or set GOOGLE_VISION_API_KEY'},
+    '请在性能设置中填写 Google Vision API Key': {'en': 'Enter a Google Vision API key under Performance'},
+    '请在设置 → 性能中下载 {model}': {'en': 'Download {model} in Settings → Performance.'},
+    '本地识别模型': {'en': 'Local recognition model'},
+    '下载模型 ({size} MB)': {'en': 'Download ({size} MB)'},
+    '已下载': {'en': 'Downloaded'},
+    '模型已就绪': {'en': 'Model ready'},
+    '模型未下载': {'en': 'Model not downloaded'},
+    '正在下载 OCR 模型...': {'en': 'Downloading OCR model...'},
+    '正在下载 OCR 模型... {pct}%': {'en': 'Downloading OCR model... {pct}%'},
+    '正在下载 OCR 模型... {mb:.1f}MB': {'en': 'Downloading OCR model... {mb:.1f}MB'},
+    'DirectML GPU 已就绪': {'en': 'DirectML GPU Ready'},
+    'DirectML 未启用（CPU 模式）': {'en': 'DirectML Off (CPU Mode)'},
+    '下载中...': {'en': 'Downloading...'},
+    '日文模型下载失败：{err}': {'en': 'JP model download failed: {err}'},
+    '重试下载': {'en': 'Retry Download'},
+    '显卡加速 OCR (DirectML)': {'en': 'GPU-Accelerated OCR (DirectML)'},
+    '使用独显/核显加速 RapidOCR 日文模型识别，兼顾高精度与低延迟': {
+        'en': 'Accelerate RapidOCR JP recognition with dedicated or integrated GPU for high accuracy and low latency'
+    },
+    '使用独显/核显加速 RapidOCR，免去纯 CPU 高耗时推理': {
+        'en': 'Accelerate RapidOCR on GPU to avoid heavy CPU inference overhead'
+    },
+    '低分辨率快速检测 + 小字体区域高清重识别（RapidOCR CPU 模式）': {
+        'en': 'Fast low-res detection + high-res re-recognition for small text (RapidOCR CPU mode)'
+    },
+    'AI 高并发极速模式': {'en': 'AI High-Concurrency Turbo Mode'},
+    '细粒度多线程并发分片与长句独立快车道，大幅降低整屏等待时间': {
+        'en': 'Fine-grained multi-threaded batching and dedicated fast-lane for long sentences to minimize latency'
+    },
+    '注入游戏术语词典（稳定命中 Prompt Cache）': {
+        'en': 'Inject Game Glossary (Stable Prompt Cache Hit)'
+    },
+    'AI 最大并发数': {'en': 'Max AI Concurrency'},
+    '{v} 并发': {'en': '{v} concurrent'},
+    '同时在途的最大 AI 请求数；DeepSeek 等高并发接口建议 12 到 24': {
+        'en': 'Max in-flight AI requests; 12 to 24 recommended for high-concurrency APIs like DeepSeek'
+    },
+    '极速模式每批条数': {'en': 'Turbo Chunk Size'},
+    '{v}条/片': {'en': '{v}/chunk'},
+    '1=单条全并发最快，2=推荐兼顾速度与 Prompt Cache 成本': {
+        'en': '1 = fastest full concurrency; 2 = recommended balance of speed and Prompt Cache cost'
+    },
+}
+
+# 初始化语言
+init_language()

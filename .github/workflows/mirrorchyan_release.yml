@@ -1,0 +1,49 @@
+name: mirrorchyan_release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (empty for the latest release)
+        default: ''
+        required: false
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  mirrorchyan:
+    if: ${{ github.repository_owner == 'ExpGiftia' }}
+    name: Upload ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: portable
+            filename: '*win*x64*.zip'
+            os: win
+            arch: x64
+          - package: glossary
+            filename: '*ja*zh*.zip'
+            os: ''
+            arch: ''
+    steps:
+      - uses: MirrorChyan/uploading-action@v1
+        with:
+          filetype: latest-release
+          filename: ${{ matrix.filename }}
+          p7zip: ${{ matrix.package == 'glossary' }}
+          mirrorchyan_rid: Foxo
+          tag: ${{ inputs.tag || github.event.release.tag_name }}
+          os: ${{ matrix.os }}
+          arch: ${{ matrix.arch }}
+          owner: ExpGiftia
+          repo: Foxo
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
