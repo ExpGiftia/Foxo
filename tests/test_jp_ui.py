@@ -1,6 +1,7 @@
 """Regression tests for optional Japanese UI models and short numeric terms."""
 
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -43,6 +44,22 @@ class NumericTerms(unittest.TestCase):
 
 
 class JapaneseRecognizers(unittest.TestCase):
+    def test_explicit_reset_rechecks_replaced_model_with_same_metadata(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            config, ocr_jp_ui_model='ja_ui', ocr_rapid_jp_model=True, src_lang='ja'
+        ), patch.object(ocr_models, '_iter_ocr_model_dirs', return_value=[root]), patch.dict(
+            ocr_models.JP_UI_MODELS, {'ja_ui': ('jp.onnx', hashlib.sha256(b'model').hexdigest())}
+        ):
+            self.addCleanup(ocr_models.invalidate_ocr_model_cache)
+            path = Path(root) / 'jp.onnx'
+            path.write_bytes(b'model')
+            old = path.stat()
+            self.assertEqual(ocr_models.get_jp_ui_model_path(), str(path))
+            path.write_bytes(b'other')
+            os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+            ocr_models.invalidate_ocr_model_cache()
+            self.assertIsNone(ocr_models.get_jp_ui_model_path())
+
     def test_selection_digest_invalidation_and_language(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(
             config, ocr_jp_ui_model='default', ocr_rapid_jp_model=True, src_lang='ja'
@@ -69,12 +86,13 @@ class JapaneseRecognizers(unittest.TestCase):
         worker.reset_ocr_engine()
         self.addCleanup(worker.reset_ocr_engine)
         with patch.dict(config, use_directml=False, ocr_rapid_jp_model=True), \
-             patch.object(worker, 'get_japan_rec_model_paths', return_value=('mobile.onnx', 'mobile.txt')), \
+             patch.object(worker, 'get_japan_rec_model_paths', return_value=('mobile.onnx', 'mobile.txt')) as probe, \
              patch.object(worker, 'get_v5_det_model_path', return_value='det.onnx'), \
              patch.object(worker, 'get_jp_ui_model_path', return_value='medium.onnx') as selected, \
              patch('rapidocr_onnxruntime.RapidOCR', side_effect=[MagicMock(), ValueError(), MagicMock()]) as load:
             first = worker._get_ocr()
             self.assertIs(worker._get_ocr(), first)
+            probe.assert_called_once_with()
             self.assertEqual(load.call_args.kwargs['rec_model_path'], 'medium.onnx')
             self.assertNotIn('rec_keys_path', load.call_args.kwargs)
             selected.return_value = 'server.onnx'
