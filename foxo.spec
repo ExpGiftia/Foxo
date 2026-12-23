@@ -34,7 +34,7 @@ hiddenimports = [
 icon_path = os.path.join(PROJ, 'assets', 'logo.png')
 
 a = Analysis(
-    [os.path.join(PROJ, 'foxo', '__main__.py')],
+    [os.path.join(PROJ, 'tools', 'windows_native.py')],
     pathex=[PROJ],
     binaries=onnxrt_bins,
     datas=datas,

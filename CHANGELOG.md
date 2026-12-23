@@ -1,5 +1,12 @@
 # 更新日志
 
+## v0.7.2-beta.1 · Windows x64 预发布
+
+- 更新日文界面扩展词库，补充活动、任务、家园和操作提示。保留已有译文，跳过有歧义的新增匹配。
+- 通过本机校验后加载扩展内容。未配置扩展的用户可继续使用基础词库。无需更换 OCR 模型。
+
+Updated optional Japanese UI translations for events, quests, home management and controls. Existing translations take priority. The base glossary works independently. No OCR model update is required.
+
 ## v0.7.1 · Windows x64
 
 - 新增菜单预测。再次打开相同菜单时复用译文，局部变化时优先显示已核对的按钮并重新识别变化区域。F8 可强制复核。
