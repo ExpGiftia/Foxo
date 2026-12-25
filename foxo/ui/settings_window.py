@@ -3026,8 +3026,7 @@ class SettingsPanel(QFrame):
         self._pack_check_updates_btn.clicked.connect(lambda: self.start_pack_catalog_check(manual=True))
         inst_toolbar.addWidget(self._pack_check_updates_btn)
 
-        self._pack_edit_btn = AnimatedSecondaryButton(tr('编辑词库'), variant='outline', radius=8)
-        self._pack_edit_btn.setToolTip(tr('编辑词库 / 技能直替'))
+        self._pack_edit_btn = AnimatedSecondaryButton(tr('编辑词库 / 技能直替'), variant='outline', radius=8)
         self._pack_edit_btn.setFont(ui_font(8.8, QFont.Bold))
         self._pack_edit_btn.setFixedHeight(30)
         self._pack_edit_btn.clicked.connect(lambda: self._open_game_dict())
@@ -3041,6 +3040,10 @@ class SettingsPanel(QFrame):
         refresh_btn.clicked.connect(self._on_refresh_packs_clicked)
         inst_toolbar.addWidget(refresh_btn)
 
+        # Use a compact label only when the full toolbar cannot fit the embedded pane.
+        if inst_toolbar.minimumSize().width() > 610:
+            self._pack_edit_btn.setToolTip(self._pack_edit_btn.text())
+            self._pack_edit_btn.setText(tr('编辑词库'))
         inst_lay.addLayout(inst_toolbar)
 
         upd_banner = QFrame()
@@ -4738,7 +4741,7 @@ class SettingsPanel(QFrame):
                     rl.addWidget(btn)
             else:
                 card_lay = QVBoxLayout(row_card)
-                card_lay.setContentsMargins(14, 10, 14, 10)
+                card_lay.setContentsMargins(10, 10, 10, 10)
                 card_lay.setSpacing(6)
 
                 title_row = QHBoxLayout()
