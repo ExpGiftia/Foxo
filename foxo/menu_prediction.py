@@ -51,6 +51,23 @@ class MenuMemory:
         self.disk_scope = disk_scope
         self.epoch = translate_cache.menu_epoch()
         self._last_saved = None
+        # Per-session only. A moving box must not reset the network backoff.
+        self.failures = OrderedDict()
+        self.retry_at = None
+
+    def record_failures(self, attempted, missing, now):
+        for text in attempted:
+            count, _ = self.failures.pop(text, (0, 0))
+            if text in missing:
+                delay = (2, 8, 60)[min(count, 2)]
+                self.failures[text] = (count + 1, now + delay)
+        while len(self.failures) > 512:
+            self.failures.popitem(last=False)
+        # Two scheduled retries per static page. A further change or F8 can
+        # unlock another attempt, without a permanent idle polling loop.
+        self.retry_at = min((due for text, (count, due) in self.failures.items()
+                             if text in missing and count < 3), default=None)
+
 
     def _key(self, signature):
         return sha256(self.disk_scope + b''.join(signature)).hexdigest()

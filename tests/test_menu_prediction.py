@@ -105,6 +105,52 @@ class MenuTests(unittest.TestCase):
                              ['ocr', '禁用功能'])
             self.assertEqual(self.scan(self.a), ['启用功能'])
 
+    def test_retry_only_failed_text_and_keep_completed_label(self):
+        with patch.object(worker, 'lookup_glossary_exact', side_effect=lambda t: (
+                '画面设置' if t == '画面設定' else None)), \
+                patch.object(worker, 'translate_one', side_effect=[None, None, '剩余12次']) as net:
+            self.assertEqual(self.scan(self.a, self.rows), ['ocr', '画面设置'])
+            memory = worker._state.menu_memory
+            self.assertEqual(self.scan(self.a, self.rows), [])
+            self.assertEqual(net.call_count, 1)
+            for n in (2, 3):
+                with patch.object(worker.time, 'monotonic', return_value=memory.retry_at + 0.1):
+                    events = self.scan(self.a, self.rows)
+                self.assertEqual(net.call_count, n)
+                self.assertIn('画面设置', events)
+            self.assertIn('剩余12次', events)
+            self.assertFalse(memory.failures)
+            self.assertIsNone(memory.retry_at)
+
+    def test_backoff_bound_and_manual_retry(self):
+        with patch.object(worker, 'lookup_glossary_exact', return_value=None), \
+                patch.object(worker, 'translate_one', return_value=None) as net:
+            self.scan(self.a, self.rows[:1])
+            memory = worker._state.menu_memory
+            for _ in range(2):
+                with patch.object(worker.time, 'monotonic', return_value=memory.retry_at + .1):
+                    self.scan(self.a, self.rows[:1])
+            self.assertIsNone(memory.retry_at)
+            for _ in range(5):
+                self.scan(self.a, self.rows[:1])
+            self.assertEqual(net.call_count, 3)
+            self.scan(self.a, self.rows[:1], force=True)
+            self.assertEqual(net.call_count, 4)
+
+    def test_animation_outside_buttons_does_not_cancel_slow_translation(self):
+        import time
+        bg = self.a.copy()
+        bg[100:250] = 255
+        def slow(*args):
+            time.sleep(.26)
+            return '画面设置'
+        with patch.object(worker, 'lookup_glossary_exact', return_value=None), \
+                patch.object(worker, 'translate_one', side_effect=slow) as net, \
+                patch.object(worker.TranslationWorker, '_grab_check_frame', return_value=('ok', bg)), \
+                patch.object(worker, 'frame_hash_distance', return_value=50):
+            self.assertEqual(self.scan(self.a, self.rows[:1]), ['ocr', '画面设置'])
+            self.assertEqual(net.call_count, 1)
+
     def test_persistent_exact_page_and_clear(self):
         from foxo import translate_cache as db
         with tempfile.TemporaryDirectory() as folder, patch.object(db, '_conn', None), \
