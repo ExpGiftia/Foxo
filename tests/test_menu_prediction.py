@@ -62,6 +62,105 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(errors, [])
         return [t for t, _ in self.events]
 
+    def test_missing_overlay_is_repaired_without_new_ocr(self):
+        self.scan(self.a, self.rows)
+        overlay = Mock(labels=[], _stale_labels={})
+        self.assertTrue(worker.reconcile_menu_overlay(overlay))
+        self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
+        for text in ['剩余12次', '画面设置']:
+            label = Mock()
+            label.text.return_value = text
+            overlay.labels.append(label)
+        self.assertFalse(worker.reconcile_menu_overlay(overlay))
+        self.assertEqual(self.scan(self.a), [])
+
+    def test_scene_switch_keeps_previous_menu_and_unknown_page_runs_ocr(self):
+        self.scan(self.a, self.rows)
+        w = worker.TranslationWorker('ja', 'zh-CN')
+        w._clear_overlay_and_state(keep_pages=True)
+        self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
+        w._clear_overlay_and_state(keep_pages=True)
+        self.assertEqual(self.scan(self.b, [(rect(25, 22), 'ゲームに戻る', .99)]),
+                         ['ocr', '返回游戏'])
+        worker.invalidate_visible_menu()
+        self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
+
+    def test_popup_outside_old_boxes_and_after_empty_frame(self):
+        self.scan(self.a, self.rows)
+        popup = self.a.copy()
+        popup[170:174, 240:246] = 255
+        self.assertTrue(worker.menu_text_changed(popup))
+        self.assertFalse(worker.menu_text_changed(self.a))
+        worker.reset_dedup_state()
+        self.scan(self.a)
+        self.assertIn('ocr', self.scan(popup, [(rect(210, 162), 'ゲームに戻る', .99)]))
+
+    def test_single_character_menu_change_is_not_ocr_jitter(self):
+        with patch.object(worker, 'lookup_glossary_exact', side_effect={
+                '機能を有効にする': '启用功能', '機能を無効にする': '禁用功能'}.__getitem__):
+            self.scan(self.a, [(rect(25, 22), '機能を有効にする', .99)])
+            page = self.a.copy()
+            page[35:40, 76:80] = 0
+            self.assertEqual(self.scan(page, [(rect(25, 22), '機能を無効にする', .99)]),
+                             ['ocr', '禁用功能'])
+            self.assertEqual(self.scan(self.a), ['启用功能'])
+
+    def test_popup_changes_surrounding_tiles_but_keeps_verified_button(self):
+        self.scan(self.a, self.rows)
+        popup = self.b.copy()
+        popup[17:58, 17:155] = self.a[17:58, 17:155]
+        with patch.object(worker, 'frame_hash_distance', return_value=40):
+            events = self.scan(popup, self.rows[:1])
+        self.assertEqual(events[:2], ['画面设置', 'ocr'])
+        self.assertNotIn('剩余12次', events)
+        self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
+
+    def test_retry_only_failed_text_and_keep_completed_label(self):
+        with patch.object(worker, 'lookup_glossary_exact', side_effect=lambda t: (
+                '画面设置' if t == '画面設定' else None)), \
+                patch.object(worker, 'translate_one', side_effect=[None, None, '剩余12次']) as net:
+            self.assertEqual(self.scan(self.a, self.rows), ['ocr', '画面设置'])
+            memory = worker._state.menu_memory
+            self.assertEqual(self.scan(self.a, self.rows), [])
+            self.assertEqual(net.call_count, 1)
+            for n in (2, 3):
+                with patch.object(worker.time, 'monotonic', return_value=memory.retry_at + 0.1):
+                    events = self.scan(self.a, self.rows)
+                self.assertEqual(net.call_count, n)
+                self.assertIn('画面设置', events)
+            self.assertIn('剩余12次', events)
+            self.assertFalse(memory.failures)
+            self.assertIsNone(memory.retry_at)
+
+    def test_backoff_bound_and_manual_retry(self):
+        with patch.object(worker, 'lookup_glossary_exact', return_value=None), \
+                patch.object(worker, 'translate_one', return_value=None) as net:
+            self.scan(self.a, self.rows[:1])
+            memory = worker._state.menu_memory
+            for _ in range(2):
+                with patch.object(worker.time, 'monotonic', return_value=memory.retry_at + .1):
+                    self.scan(self.a, self.rows[:1])
+            self.assertIsNone(memory.retry_at)
+            for _ in range(5):
+                self.scan(self.a, self.rows[:1])
+            self.assertEqual(net.call_count, 3)
+            self.scan(self.a, self.rows[:1], force=True)
+            self.assertEqual(net.call_count, 4)
+
+    def test_animation_outside_buttons_does_not_cancel_slow_translation(self):
+        import time
+        bg = self.a.copy()
+        bg[100:250] = 255
+        def slow(*args):
+            time.sleep(.26)
+            return '画面设置'
+        with patch.object(worker, 'lookup_glossary_exact', return_value=None), \
+                patch.object(worker, 'translate_one', side_effect=slow) as net, \
+                patch.object(worker.TranslationWorker, '_grab_check_frame', return_value=('ok', bg)), \
+                patch.object(worker, 'frame_hash_distance', return_value=50):
+            self.assertEqual(self.scan(self.a, self.rows[:1]), ['ocr', '画面设置'])
+            self.assertEqual(net.call_count, 1)
+
     def test_persistent_exact_page_and_clear(self):
         from foxo import translate_cache as db
         with tempfile.TemporaryDirectory() as folder, patch.object(db, '_conn', None), \

@@ -19,6 +19,8 @@
 
 **Release v0.7.2** improves window capture and reduces flicker when Japanese menu counters change. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
 
+**Same-version fix** · Foxo checks visible labels when menus change, restores matching translations on return and rescans unmatched areas. If you already use v0.7.2, close Foxo and replace [Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo.exe) manually to keep your settings and glossaries.
+
 Menu prediction and translation caching are enabled by default. Window and fullscreen modes keep 16 recent pages in memory and up to 512 in local SQLite storage. After a restart, only an exact page match skips OCR. Records include fingerprints, positions, recognized text and translations, potentially including chat. No screenshots are stored. Disable translation caching for session-only prediction. Clear the cache to remove existing records. F8 forces a fresh scan. Region capture and multi-frame confirmation bypass prediction.
 
 **Windows x64** · [Full portable ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo-OCR-JP-win-x64-v0.7.2.zip) · [Foxo.exe for upgrades](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/SHA256SUMS.txt) · [Latest release](https://github.com/ExpGiftia/Foxo/releases/latest)
