@@ -3041,7 +3041,8 @@ class SettingsPanel(QFrame):
         inst_toolbar.addWidget(refresh_btn)
 
         # Use a compact label only when the full toolbar cannot fit the embedded pane.
-        if inst_toolbar.minimumSize().width() > 610:
+        buttons = (self._pack_check_updates_btn, self._pack_edit_btn, refresh_btn)
+        if sum(btn.sizeHint().width() for btn in buttons) + 2 * inst_toolbar.spacing() > 610:
             self._pack_edit_btn.setToolTip(self._pack_edit_btn.text())
             self._pack_edit_btn.setText(tr('编辑词库'))
         inst_lay.addLayout(inst_toolbar)
