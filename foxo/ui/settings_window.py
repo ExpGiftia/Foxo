@@ -3026,7 +3026,8 @@ class SettingsPanel(QFrame):
         self._pack_check_updates_btn.clicked.connect(lambda: self.start_pack_catalog_check(manual=True))
         inst_toolbar.addWidget(self._pack_check_updates_btn)
 
-        self._pack_edit_btn = AnimatedSecondaryButton(tr('编辑词库 / 技能直替'), variant='outline', radius=8)
+        self._pack_edit_btn = AnimatedSecondaryButton(tr('编辑词库'), variant='outline', radius=8)
+        self._pack_edit_btn.setToolTip(tr('编辑词库 / 技能直替'))
         self._pack_edit_btn.setFont(ui_font(8.8, QFont.Bold))
         self._pack_edit_btn.setFixedHeight(30)
         self._pack_edit_btn.clicked.connect(lambda: self._open_game_dict())

@@ -76,6 +76,7 @@ _TRANSLATIONS = {
     '原文：': {'en': 'Source:'},
     '译文：': {'en': 'Target:'},
     '请填写原文和译文术语': {'en': 'Please enter both source and target terms'},
+    '编辑词库': {'en': 'Edit Glossary'},
     '编辑词库 / 技能直替': {'en': 'Edit Glossary / Direct Replace'},
     '游戏词库与直替管理': {'en': 'Game Packs & Direct Replacement'},
     '编辑目标：': {'en': 'Target:'},
