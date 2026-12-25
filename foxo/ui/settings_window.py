@@ -3867,6 +3867,7 @@ class SettingsPanel(QFrame):
             if remote.reference is not None:
                 ref_badge = QLabel(tr('含官方中文参考库'))
                 ref_badge.setFont(ui_font(8.0, QFont.Medium))
+                ref_badge.setWordWrap(True)
                 ref_badge.setStyleSheet(tqss(
                     'color: #C46A00; background: #FAEBDD; border: 1px solid #F0C999; '
                     'border-radius: 6px; padding: 1px 6px;'
