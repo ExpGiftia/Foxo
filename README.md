@@ -19,6 +19,8 @@
 
 **正式版 v0.7.2** 改进窗口截图和遮挡判断，减少菜单计数变化时的译文闪烁。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
 
+**同版本修复**：菜单切换后核对实际显示的译文，返回上一页时优先恢复匹配的预测，未命中再识别。已安装 v0.7.2 请退出后手动替换 [Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo.exe)，保留原有词库和设置。
+
 「菜单预测」和「翻译结果缓存」默认开启。全屏与窗口模式在内存保留最近 16 页，SQLite 在本机最多保留 512 页。跨重启仅在整页指纹匹配时直接复用译文，变化区域重新识别。记录包括图像指纹、位置、识别文字和译文，可能含聊天内容，不保存截图。关闭翻译结果缓存后只使用会话内预测，已有磁盘记录可用「清除缓存」删除。按 F8 强制复核。选区模式和多帧确认不使用预测。
 
 **Windows x64** · [完整便携包 ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo-OCR-JP-win-x64-v0.7.2.zip) · [单独更新 Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/SHA256SUMS.txt) · [最新正式版](https://github.com/ExpGiftia/Foxo/releases/latest)

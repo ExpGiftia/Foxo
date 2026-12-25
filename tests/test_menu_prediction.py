@@ -62,6 +62,49 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(errors, [])
         return [t for t, _ in self.events]
 
+    def test_missing_overlay_is_repaired_without_new_ocr(self):
+        self.scan(self.a, self.rows)
+        overlay = Mock(labels=[], _stale_labels={})
+        self.assertTrue(worker.reconcile_menu_overlay(overlay))
+        self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
+        for text in ['剩余12次', '画面设置']:
+            label = Mock()
+            label.text.return_value = text
+            overlay.labels.append(label)
+        self.assertFalse(worker.reconcile_menu_overlay(overlay))
+        self.assertEqual(self.scan(self.a), [])
+
+    def test_scene_switch_keeps_previous_menu_and_unknown_page_runs_ocr(self):
+        self.scan(self.a, self.rows)
+        w = worker.TranslationWorker('ja', 'zh-CN')
+        w._clear_overlay_and_state(keep_pages=True)
+        self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
+        w._clear_overlay_and_state(keep_pages=True)
+        self.assertEqual(self.scan(self.b, [(rect(25, 22), 'ゲームに戻る', .99)]),
+                         ['ocr', '返回游戏'])
+        worker.invalidate_visible_menu()
+        self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
+
+    def test_popup_outside_old_boxes_and_after_empty_frame(self):
+        self.scan(self.a, self.rows)
+        popup = self.a.copy()
+        popup[170:174, 240:246] = 255
+        self.assertTrue(worker.menu_text_changed(popup))
+        self.assertFalse(worker.menu_text_changed(self.a))
+        worker.reset_dedup_state()
+        self.scan(self.a)
+        self.assertIn('ocr', self.scan(popup, [(rect(210, 162), 'ゲームに戻る', .99)]))
+
+    def test_single_character_menu_change_is_not_ocr_jitter(self):
+        with patch.object(worker, 'lookup_glossary_exact', side_effect={
+                '機能を有効にする': '启用功能', '機能を無効にする': '禁用功能'}.__getitem__):
+            self.scan(self.a, [(rect(25, 22), '機能を有効にする', .99)])
+            page = self.a.copy()
+            page[35:40, 76:80] = 0
+            self.assertEqual(self.scan(page, [(rect(25, 22), '機能を無効にする', .99)]),
+                             ['ocr', '禁用功能'])
+            self.assertEqual(self.scan(self.a), ['启用功能'])
+
     def test_persistent_exact_page_and_clear(self):
         from foxo import translate_cache as db
         with tempfile.TemporaryDirectory() as folder, patch.object(db, '_conn', None), \
