@@ -520,11 +520,68 @@ def _check_text_retention_winrt(check_img, orig_texts, src_lang, dest_lang, orig
     return best_score
 
 
-def menu_text_changed(img):
+def _menu_candidate(text):
+    return len(text.strip()) <= 14 and not text.startswith(('・', '●', '※', '◆')) and '\n' not in text
+
+
+def _verified_visible_labels(previous, current, labels):
+    """Retain only matching label pixels when a popup changes surrounding tiles."""
+    if previous is None or previous.shape != current.shape:
+        return []
+    keep = []
+    for item in labels:
+        if item.get('miss_count'):
+            continue
+        x = slice(max(0, int(item['x1']) - 4), int(item['x2']) + 5)
+        y = slice(max(0, int(item['y1']) - 2), int(item['y2']) + 3)
+        patch = previous[y, x, :3]
+        if not patch.size or not np.any(patch != patch[0, 0]):
+            continue
+        other = current[y, x, :3]
+        if np.array_equal(patch, other) or (
+                not _extract_digits(item['text'])
+                and np.abs(patch.astype(np.int16) - other).max() <= 6):
+            keep.append(item)
+    return keep
+
+
+def invalidate_visible_menu():
+    """Drop display and frame deduplication, keeping verified pages for back navigation."""
+    with _state.lock:
+        _state.prev_frame = _state.prev_ocr_results = None
+        _state.last_frame_hash = _state.last_texts_hash = None
+        _state.last_anchored_items = []
+        _state.last_texts = []
+        _state.stable_text_frames = _state.empty_ocr_streak = 0
+
+
+def menu_retry_due():
+    memory = _state.menu_memory
+    return memory is not None and memory.retry_at is not None and time.monotonic() >= memory.retry_at
+
+
+def reconcile_menu_overlay(overlay):
+    """GUI thread only, between workers. Never infer visibility just from OCR state."""
+    if _state.menu_memory is None or not config.get('menu_prediction', False):
+        return False
+    expected = sorted(i['translated'] for i in _state.last_anchored_items if not i['suppressed'])
+    actual = sorted(label.text() for label in overlay.labels if label.isVisible())
+    if actual == expected and not overlay._stale_labels:
+        return False
+    if not expected:
+        overlay.clear_labels()
+    invalidate_visible_menu()
+    return True
+
+
+def menu_text_changed(img, *, anchors_only=False):
     """Catch small edits such as counters even when the coarse screen hash is stable."""
     prev = _state.prev_frame
     if not config.get('menu_prediction', False) or prev is None or prev.shape != img.shape:
         return False
+    if not anchors_only and _state.menu_memory is not None:
+        # A new popup can appear entirely outside every previous text box.
+        return not np.array_equal(prev, img)
     for item in _state.last_anchored_items:
         x = slice(max(0, int(item['x1']) - 12), int(item['x2']) + 13)
         y = slice(max(0, int(item['y1']) - 6), int(item['y2']) + 7)
@@ -1461,18 +1518,13 @@ class TranslationWorker(QThread):
     def _can_commit_state(self, expected_epoch):
         return (not self._abort) and (_state.epoch == expected_epoch)
 
-    def _clear_overlay_and_state(self, status_msg=None, expected_epoch=None):
+    def _clear_overlay_and_state(self, status_msg=None, expected_epoch=None, *, keep_pages=False):
         with _state.lock:
             if expected_epoch is not None and not self._can_commit_state(expected_epoch):
                 return
-            _state.prev_frame = None
-            _state.prev_ocr_results = None
-            _state.last_texts_hash = None
-            _state.last_texts = []
-            _state.last_anchored_items = []
-            _state.stable_text_frames = 0
-            _state.empty_ocr_streak = 0
-            _state.last_frame_hash = None
+            if not keep_pages:
+                _state.menu_memory = None
+            invalidate_visible_menu()
         self.batch_start.emit(0)
         if status_msg:
             self.finished_status.emit(status_msg)
@@ -1744,6 +1796,13 @@ class TranslationWorker(QThread):
                 if not self._can_commit_state(state_epoch):
                     return
                 memory = self._menu_memory(img, offset_x, offset_y)
+                if memory and menu_retry_due():
+                    # Retry against the current capture, never a queued old page.
+                    _state.prev_frame = _state.last_texts_hash = None
+                    memory.retry_at = None
+                elif (memory and memory.retry_at is not None and _state.prev_frame is not None
+                      and np.array_equal(_state.prev_frame, img)):
+                    return
             signature = fingerprint(img) if memory else None
             prediction = memory.predict(signature, img.shape) if memory else None
             if not self._can_commit_state(state_epoch):
@@ -1763,6 +1822,7 @@ class TranslationWorker(QThread):
                     with _state.lock:
                         if not self._can_commit_state(state_epoch):
                             return
+                        memory.retry_at = None
                         _state.prev_frame = img.copy()
                         _state.prev_ocr_results = prediction.ocr
                         _state.last_frame_hash = start_frame_hash
@@ -1789,17 +1849,18 @@ class TranslationWorker(QThread):
                 dirty_rects = prediction.dirty
                 can_incremental = (config.get('enable_incremental_ocr', True)
                                    and merge_nearby_rects is not None and len(dirty_rects) <= 96)
-            elif memory and menu_text_changed(img):
+            elif memory and menu_text_changed(img, anchors_only=True):
                 # No verified labels remain. A digit may be smaller than one MAD block.
                 can_incremental = False
                 if (memory.pages and _state.last_frame_hash is not None and
                         frame_hash_distance(start_frame_hash, _state.last_frame_hash) >= 12):
-                    self._show_prediction([], offset_x, offset_y)
+                    keep = _verified_visible_labels(prev_frame, img, _state.last_anchored_items)
+                    self._show_prediction(keep, offset_x, offset_y)
             elif can_incremental:
                 block_size = config.get('dirty_block_size', 32)
                 threshold = config.get('dirty_threshold', 8)
                 dirty_rects = compute_dirty_rects(prev_frame, img, block_size, threshold)
-                if not dirty_rects and not _has_anchored_stroke_change(
+                if not dirty_rects and not (memory and menu_text_changed(img)) and not _has_anchored_stroke_change(
                         prev_frame, img, _state.last_anchored_items):
                     self.finished_status.emit('画面无变化，保持当前译文')
                     return
@@ -1988,6 +2049,8 @@ class TranslationWorker(QThread):
                 if not self._can_commit_state(state_epoch):
                     return
                 _state.empty_ocr_streak = 0
+                if memory:
+                    memory.retry_at = None
                 prev_frame_hash = _state.last_frame_hash
                 _state.last_frame_hash = start_frame_hash
 
@@ -2110,6 +2173,18 @@ class TranslationWorker(QThread):
                 all_matched, anchored_matched_map = _match_prev_anchored_items(
                     to_translate, _state.last_anchored_items
                 )
+                if memory and memory.pages:
+                    # A one-character edit can reverse a menu action. Never reuse
+                    # a fuzzy match or lock a moved button to its former position.
+                    for idx, old in list(anchored_matched_map.items()):
+                        box, text = to_translate[idx]
+                        if not (_menu_candidate(text) or _menu_candidate(old['text'])):
+                            continue
+                        bounds = _box_rect(box)[:4]
+                        if text != old['text'] or any(
+                                abs(v - old[k]) > 6 for v, k in zip(bounds, ('x1', 'y1', 'x2', 'y2'))):
+                            del anchored_matched_map[idx]
+                            all_matched = False
                 if (not all_matched
                         and len(_state.last_anchored_items) >= 2
                         and prev_frame is not None
@@ -2180,6 +2255,8 @@ class TranslationWorker(QThread):
                             _state.prev_frame = None
                     if carried_miss_indices:
                         self.recheck_needed.emit()
+                    else:
+                        remember_menu()
                     self.finished_status.emit('画面文字稳定，保持当前译文')
                     return
 
@@ -2346,15 +2423,18 @@ class TranslationWorker(QThread):
             # 在发起网络翻译前，无条件清除非原地延续（如切页/换句）的旧页过期标签，避免滞留新画面
             pending_boxes = _select_keep_pending_boxes(
                 to_translate, missed_indices, _state.last_anchored_items,
-                offset_x=offset_x, offset_y=offset_y,
+                offset_x=offset_x, offset_y=offset_y, verify_digits=bool(memory),
             )
             self.prune_stale.emit(pending_boxes)
 
             # 去重未命中文本，同一帧重复词条只发一次 API
             unique_missed_texts = []
             text_to_indices = {}
+            now = time.monotonic()
             for idx in missed_indices:
                 t = texts_only[idx]
+                if memory and now < memory.failures.get(t, (0, 0))[1]:
+                    continue
                 if t not in text_to_indices:
                     text_to_indices[t] = []
                     unique_missed_texts.append(t)
@@ -2364,7 +2444,29 @@ class TranslationWorker(QThread):
             cache_writes_trans = []
             self.finished_status.emit(f'翻译中 ({len(unique_missed_texts)}/{total} 段新文本)...')
 
-            if self.provider == 'ai':
+            watch_boxes = [{'box': box} for box, _ in to_translate] if memory else []
+
+            def refresh_changed_page(current):
+                if not self._can_commit_state(state_epoch):
+                    return
+                keep = []
+                if memory:
+                    self._commit_anchored_items(to_translate, resolved, styles, expected_epoch=state_epoch)
+                    keep = _verified_visible_labels(img, current, _state.last_anchored_items)
+                if keep:
+                    with _state.lock:
+                        if not self._can_commit_state(state_epoch):
+                            return
+                        invalidate_visible_menu()
+                    self._show_prediction(keep, offset_x, offset_y)
+                else:
+                    self._clear_overlay_and_state('画面已切换，正在刷新...', expected_epoch=state_epoch,
+                                                  keep_pages=True)
+                self.recheck_needed.emit()
+
+            if not unique_missed_texts:
+                pass  # Still commit completed labels during backoff.
+            elif self.provider == 'ai':
                 ai_cfg = config.get('ai', {})
                 api_key = (ai_cfg.get('api_key', '') or '').strip()
                 base_url = (ai_cfg.get('base_url', '') or '').strip()
@@ -2555,7 +2657,8 @@ class TranslationWorker(QThread):
                             cur_h = frame_hash(check_img)
                             dist = frame_hash_distance(cur_h, start_frame_hash)
                             local_dist = frame_hash_local_distance(cur_h, start_frame_hash)
-                            if dist >= watch_thresh or (can_winrt_retain and local_dist >= local_watch_thresh):
+                            if ((dist >= watch_thresh or (can_winrt_retain and local_dist >= local_watch_thresh))
+                                    and (not memory or _has_anchored_stroke_change(img, check_img, watch_boxes))):
                                 if can_winrt_retain:
                                     min_retention = 0.45 if len(texts_only) <= 3 else 0.55
                                     retention_hash_candidate = cur_h
@@ -2657,8 +2760,7 @@ class TranslationWorker(QThread):
                         self._clear_overlay_and_state('目标窗口未在前台，已暂停翻译', expected_epoch=state_epoch)
                     elif watch_status in ('scene_changed', 'scene_changed_major'):
                         batch_started = False
-                        self._clear_overlay_and_state('画面已切换，正在刷新...', expected_epoch=state_epoch)
-                        self.recheck_needed.emit()
+                        refresh_changed_page(check_img)
                     return
 
                 if watch_status == 'timeout':
@@ -2667,7 +2769,7 @@ class TranslationWorker(QThread):
                     for rem_fut in list(pending.keys()):
                         rem_fut.cancel()
 
-                if not any_succeeded:
+                if not any_succeeded and not memory:
                     with _state.lock:
                         if self._can_commit_state(state_epoch):
                             _state.last_texts_hash = None
@@ -2685,7 +2787,7 @@ class TranslationWorker(QThread):
                     or missing_chunk_items
                     or len(emitted_orig_indices) < len(unique_missed_texts)
                 )
-                if partial_failed:
+                if partial_failed and (not memory or fatal_abort):
                     if cache_writes_text and config.get('enable_cache', True) and _HAS_CACHE:
                         _cache_put_batch(cache_writes_text, cache_writes_trans,
                                          self.src_lang, self.dest_lang, cache_tier)
@@ -2796,7 +2898,8 @@ class TranslationWorker(QThread):
                             cur_h = frame_hash(check_img)
                             dist = frame_hash_distance(cur_h, start_frame_hash)
                             local_dist = frame_hash_local_distance(cur_h, start_frame_hash)
-                            if dist >= watch_thresh or (can_winrt_retain and local_dist >= local_watch_thresh):
+                            if ((dist >= watch_thresh or (can_winrt_retain and local_dist >= local_watch_thresh))
+                                    and (not memory or _has_anchored_stroke_change(img, check_img, watch_boxes))):
                                 if can_winrt_retain:
                                     min_retention = 0.45 if len(texts_only) <= 3 else 0.55
                                     if _check_text_retention_winrt(
@@ -2864,11 +2967,10 @@ class TranslationWorker(QThread):
                         self._clear_overlay_and_state('目标窗口未在前台，已暂停翻译', expected_epoch=state_epoch)
                     elif watch_status in ('scene_changed', 'scene_changed_major'):
                         batch_started = False
-                        self._clear_overlay_and_state('画面已切换，正在刷新...', expected_epoch=state_epoch)
-                        self.recheck_needed.emit()
+                        refresh_changed_page(check_img)
                     return
 
-                if not non_ai_any_succeeded and (watch_status == 'timeout' or non_ai_had_error):
+                if not memory and not non_ai_any_succeeded and (watch_status == 'timeout' or non_ai_had_error):
                     with _state.lock:
                         if self._can_commit_state(state_epoch):
                             _state.last_texts_hash = None
@@ -2880,7 +2982,7 @@ class TranslationWorker(QThread):
                     self.batch_done.emit()
                     return
 
-                if watch_status == 'timeout' or non_ai_had_error:
+                if not memory and (watch_status == 'timeout' or non_ai_had_error):
                     if cache_writes_text and config.get('enable_cache', True) and _HAS_CACHE:
                         _cache_put_batch(cache_writes_text, cache_writes_trans,
                                          self.src_lang, self.dest_lang, cache_tier)
@@ -2909,9 +3011,18 @@ class TranslationWorker(QThread):
                 to_translate, resolved, styles, carried_miss_counts=carried_miss_counts,
                 expected_epoch=state_epoch,
             )
-            remember_menu()
-            elapsed = time.time() - start_time
-            self.finished_status.emit(f'完成 ({elapsed:.2f}s)')
+            if not self._can_commit_state(state_epoch):
+                return
+            failed = set()
+            if memory:
+                failed = {text for text, value in zip(texts_only, resolved) if value is None}
+                memory.record_failures(unique_missed_texts, failed, time.monotonic())
+            if failed:
+                self.finished_status.emit(f'部分菜单文字待翻译 ({len(failed)})')
+            else:
+                remember_menu()
+                elapsed = time.time() - start_time
+                self.finished_status.emit(f'完成 ({elapsed:.2f}s)')
             batch_started = False
             self.batch_done.emit()
 
@@ -2919,6 +3030,8 @@ class TranslationWorker(QThread):
             import traceback
             traceback.print_exc()
             if not self._abort:
+                if self._can_commit_state(state_epoch) and _state.menu_memory:
+                    invalidate_visible_menu()
                 self.finished_error.emit(str(e)[:200])
                 if batch_started:
                     self.batch_done.emit()

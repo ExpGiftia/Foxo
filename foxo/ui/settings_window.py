@@ -300,7 +300,10 @@ def _show_input_dialog(parent, title, label, items=None, default=0, editable=Fal
     return dlg.textValue(), result == QDialog.Accepted
 
 
-from foxo.worker import TranslationWorker, reset_dedup_state, reset_ocr_engine, get_stable_text_frames, menu_text_changed
+from foxo.worker import (
+    TranslationWorker, reset_dedup_state, reset_ocr_engine, get_stable_text_frames,
+    menu_text_changed, reconcile_menu_overlay, menu_retry_due,
+)
 from foxo.ui.overlay import TranslationOverlay
 from foxo.ui.region_selector import RegionSelector
 from foxo.ui.game_dict_dialog import GameDictDialog
@@ -9219,6 +9222,11 @@ class SettingsWindow(QWidget):
 
         if self.worker and self.worker.isRunning():
             return
+
+        if (not is_subtitle_mode and config.get('menu_prediction', False)
+                and (reconcile_menu_overlay(self.overlay) or menu_retry_due())):
+            self._last_frame_hash = None
+            self._pending_change_frames = 0
 
         if not is_subtitle_mode and config.get('frame_hash', True):
             use_dxgi_pre = (_DXGI_AVAILABLE and config.get('capture_engine', 'dxgi') == 'dxgi')
