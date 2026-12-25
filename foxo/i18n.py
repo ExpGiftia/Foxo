@@ -246,8 +246,8 @@ _TRANSLATIONS = {
     'mss 兼容（旧方案）': {'en': 'mss Compatible (Legacy)'},
     '翻译结果缓存': {'en': 'Translation Cache'},
     '菜单预测': {'en': 'Menu prediction'},
-    '记住本次翻译中出现过的菜单，先显示匹配的译文，再识别变化区域': {
-        'en': 'Remember menus for this session. Show matching translations first, then scan changes.'},
+    '开启翻译缓存后本地记住菜单文字、译文、位置和指纹，不保存截图。清除缓存可删除记录': {
+        'en': 'Cache menu text, translations, positions and fingerprints locally with translation caching. No screenshots. Clear the cache to remove records.'},
     '增量 OCR': {'en': 'Incremental OCR'},
     '多尺度识别': {'en': 'Multi-scale Recognition'},
     '时空滤波': {'en': 'Temporal-Spatial Filter'},

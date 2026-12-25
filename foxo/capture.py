@@ -106,10 +106,55 @@ def is_window_valid(hwnd, expected_pid=None):
         return False
 
 
+def _dwm(hwnd, attribute, value):
+    try:
+        return ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            wintypes.HWND(hwnd), attribute, ctypes.byref(value), ctypes.sizeof(value)) == 0
+    except (AttributeError, OSError):
+        return False
+
+
 def get_window_rect(hwnd):
+    # WGC excludes invisible resize borders. Use the same physical origin for
+    # capture, OCR and labels, including windows on a monitor left of primary.
     rect = wintypes.RECT()
-    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    if not (_dwm(hwnd, 9, rect) and rect.right > rect.left and rect.bottom > rect.top):
+        if not user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
+            return (0, 0, 0, 0)
     return (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+
+
+def window_obscured(hwnd):
+    """Follow upstream's Z-order check. A focus change alone isn't occlusion."""
+    if not user32.IsWindowVisible(wintypes.HWND(hwnd)):
+        return True
+    x, y, w, h = get_window_rect(hwnd)
+    if w <= 0 or h <= 0:
+        return True
+    pid = get_window_process_id(hwnd)
+    above = user32.GetWindow
+    above.restype = wintypes.HWND
+    seen = {hwnd}
+    for _ in range(256):
+        hwnd = above(wintypes.HWND(hwnd), 3)  # GW_HWNDPREV
+        if not hwnd or hwnd in seen:
+            break
+        seen.add(hwnd)
+        handle = wintypes.HWND(hwnd)
+        if not user32.IsWindowVisible(handle) or user32.IsIconic(handle):
+            continue
+        style = user32.GetWindowLongW(handle, GWL_EXSTYLE)
+        if style & WS_EX_TRANSPARENT or (pid and get_window_process_id(hwnd) == pid):
+            continue
+        left, top, width, height = get_window_rect(hwnd)
+        dx = min(x + w, left + width) - max(x, left)
+        dy = min(y + h, top + height) - max(y, top)
+        if dx <= 0 or dy <= 0 or dx * dy < 0.15 * w * h:
+            continue
+        cloaked = wintypes.DWORD()
+        if not (_dwm(hwnd, 14, cloaked) and cloaked.value):
+            return True
+    return False
 
 
 def capture_fullscreen():
@@ -172,9 +217,14 @@ def set_exclude_from_capture(widget, enabled=True):
         hwnd = int(widget.winId())
         affinity = WDA_EXCLUDEFROMCAPTURE if enabled else WDA_NONE
         ok = bool(user32.SetWindowDisplayAffinity(wintypes.HWND(hwnd), wintypes.DWORD(affinity)))
+        if ok and enabled:
+            actual = wintypes.DWORD()
+            ok = bool(user32.GetWindowDisplayAffinity(wintypes.HWND(hwnd), ctypes.byref(actual))
+                      and actual.value == WDA_EXCLUDEFROMCAPTURE)
         if not ok and enabled:
             # 旧版 Win10 (<2004) 回退到 WDA_MONITOR
-            ok = bool(user32.SetWindowDisplayAffinity(wintypes.HWND(hwnd), wintypes.DWORD(WDA_MONITOR)))
+            # Monitor-only can produce black pixels. It is not clean capture.
+            user32.SetWindowDisplayAffinity(wintypes.HWND(hwnd), wintypes.DWORD(WDA_MONITOR))
         return ok
     except Exception as e:
         print(f'[capture] SetWindowDisplayAffinity 失败: {e}')
@@ -194,4 +244,5 @@ def make_click_through(widget, exclude_from_capture=True):
     )
     user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_style)
     if exclude_from_capture:
-        set_exclude_from_capture(widget, True)
+        return set_exclude_from_capture(widget, True)
+    return False

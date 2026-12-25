@@ -12,16 +12,16 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Release-v0.7.1-B55E31?style=flat-square&labelColor=292524" alt="Release v0.7.1">
+<img src="https://img.shields.io/badge/Release-v0.7.2-B55E31?style=flat-square&labelColor=292524" alt="Release v0.7.2">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>
 
-**正式版 v0.7.1** 新增菜单预测和日文动态计数，优化了日服菜单的中文显示。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
+**正式版 v0.7.2** 改进窗口截图和遮挡判断，减少菜单计数变化时的译文闪烁。[更新日志](CHANGELOG.md) · [第三方声明](NOTICE)
 
-「设置 → 性能 → 菜单预测」默认开启。全屏或应用窗口翻译会在内存中记住最近 16 个已译页面的图像指纹、文字与位置。返回相同页面时跳过 OCR，局部变化时先显示核对过的译文，再识别变化区域。动画或缩放可能降低命中率。按 F8 强制复核，停止翻译会清除预测记录。选区模式和多帧确认期间不启用预测。预测不上传或另存截图。
+「菜单预测」和「翻译结果缓存」默认开启。全屏与窗口模式在内存保留最近 16 页，SQLite 在本机最多保留 512 页。跨重启仅在整页指纹匹配时直接复用译文，变化区域重新识别。记录包括图像指纹、位置、识别文字和译文，可能含聊天内容，不保存截图。关闭翻译结果缓存后只使用会话内预测，已有磁盘记录可用「清除缓存」删除。按 F8 强制复核。选区模式和多帧确认不使用预测。
 
-**Windows x64** · [完整便携包 ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.1/Foxo-OCR-JP-win-x64-v0.7.1.zip) · [单独更新 Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.1/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.1/SHA256SUMS.txt) · [最新正式版](https://github.com/ExpGiftia/Foxo/releases/latest)
+**Windows x64** · [完整便携包 ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo-OCR-JP-win-x64-v0.7.2.zip) · [单独更新 Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/SHA256SUMS.txt) · [最新正式版](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 首次使用请解压到新的可写目录，运行 `Foxo.exe`。完整包内含日中词库和两款日文 OCR 模型。已有正式版可退出后只替换程序，保留原有配置、词库和模型。
 
@@ -157,7 +157,7 @@ Mirror 酱为客户端和词库分别使用 `client_mirror` 和 `glossary_mirror
 
 若更新后的客户端无法启动，更新助手会尝试恢复并重新打开原版。若程序文件被占用，请先关闭 Foxo，再按提示使用备份恢复。
 
-本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.7.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
+本地生成清单：将 `Foxo.exe` 和词库 ZIP 放入同一目录，运行 `python tools/build_update_catalog.py 发行目录 --client-version v0.7.2 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`。CDK 只在内存中使用，上传 Token 仅配置在发行仓库。
 
 ### 本地词库与备用翻译
 

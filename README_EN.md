@@ -12,16 +12,16 @@
 <img src="https://img.shields.io/badge/Python-3.9%2B-57534E?style=flat-square&labelColor=292524" alt="Python 3.9+">
 <img src="https://img.shields.io/badge/UI-PySide6%20%C2%B7%20Warm%20Porcelain-DC7B45?style=flat-square&labelColor=292524" alt="PySide6 Warm Porcelain UI">
 <img src="https://img.shields.io/badge/OCR-PaddleOCR%20%2F%20DirectML-57534E?style=flat-square&labelColor=292524" alt="PaddleOCR and DirectML">
-<img src="https://img.shields.io/badge/Release-v0.7.1-B55E31?style=flat-square&labelColor=292524" alt="Release v0.7.1">
+<img src="https://img.shields.io/badge/Release-v0.7.2-B55E31?style=flat-square&labelColor=292524" alt="Release v0.7.2">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-059669?style=flat-square&labelColor=292524" alt="GNU AGPL-3.0-or-later"></a>
 
 </div>
 
-**Release v0.7.1** adds menu prediction and dynamic Japanese counters and improves the layout of translated menus. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
+**Release v0.7.2** improves window capture and reduces flicker when Japanese menu counters change. [Changelog](CHANGELOG.md) · [Third-party notices](NOTICE)
 
-Menu prediction is enabled by default under Settings → Performance. Fullscreen and window capture remember fingerprints, labels and positions for up to 16 translated pages in memory. Exact matches skip OCR. Partial matches show verified translations while OCR checks changes. Animation and scaling can reduce hits. F8 forces a fresh read. Stopping translation clears this memory. Region capture and multi-frame confirmation bypass prediction. Prediction saves and uploads no screenshots.
+Menu prediction and translation caching are enabled by default. Window and fullscreen modes keep 16 recent pages in memory and up to 512 in local SQLite storage. After a restart, only an exact page match skips OCR. Records include fingerprints, positions, recognized text and translations, potentially including chat. No screenshots are stored. Disable translation caching for session-only prediction. Clear the cache to remove existing records. F8 forces a fresh scan. Region capture and multi-frame confirmation bypass prediction.
 
-**Windows x64** · [Full portable ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.1/Foxo-OCR-JP-win-x64-v0.7.1.zip) · [Foxo.exe for upgrades](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.1/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.1/SHA256SUMS.txt) · [Latest release](https://github.com/ExpGiftia/Foxo/releases/latest)
+**Windows x64** · [Full portable ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo-OCR-JP-win-x64-v0.7.2.zip) · [Foxo.exe for upgrades](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/Foxo.exe) · [SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.2/SHA256SUMS.txt) · [Latest release](https://github.com/ExpGiftia/Foxo/releases/latest)
 
 Extract the ZIP to a new writable folder and run `Foxo.exe`. It includes the Japanese to Simplified Chinese glossary and both Japanese OCR models. To update a stable installation, close Foxo and replace only the executable.
 
@@ -157,7 +157,7 @@ Configure the officially assigned MirrorChyan details separately in `client_mirr
 
 If the new client fails to start, the updater attempts to restore and reopen the previous version. If a file is in use, close Foxo and follow the recovery prompt.
 
-To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.7.1 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
+To generate a release catalog, place the executable and glossary ZIP together and run `python tools/build_update_catalog.py DIST --client-version v0.7.2 --glossary-version VERSION --glossary-file PUBLIC_GLOSSARY.zip`. The CDK is session-only. Upload credentials belong in the release repository's secrets.
 
 ### Local glossary and backup translation
 

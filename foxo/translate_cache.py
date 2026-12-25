@@ -22,6 +22,8 @@ _CACHE_DB = os.path.join(DATA_DIR, 'translate_cache.db')
 _lock = threading.Lock()
 _conn = None
 _MAX_ENTRIES = 10000
+_MAX_MENUS = 512
+_menu_epoch = 0
 
 
 def format_size(size_bytes):
@@ -74,6 +76,7 @@ def _get_conn():
             CREATE INDEX IF NOT EXISTS idx_hash
             ON cache (text_hash)
         ''')
+        _conn.execute("CREATE TABLE IF NOT EXISTS menus (key TEXT PRIMARY KEY, payload BLOB NOT NULL)")
         _conn.commit()
     return _conn
 
@@ -208,13 +211,40 @@ def _maybe_cleanup(conn):
         pass
 
 
+def menu_epoch():
+    return _menu_epoch
+
+
+def menu_read(key, epoch):
+    with _lock:
+        if epoch != _menu_epoch or (_conn is None and not os.path.exists(_CACHE_DB)):
+            return None
+        row = _get_conn().execute('SELECT payload FROM menus WHERE key=?', (key,)).fetchone()
+        return row[0] if row else None
+
+
+def menu_write(key, payload, epoch):
+    # Bound the database and reject results from a worker started before Clear.
+    with _lock:
+        if epoch != _menu_epoch or len(payload) > 128 * 1024:
+            return
+        conn = _get_conn()
+        with conn:
+            conn.execute('INSERT OR REPLACE INTO menus VALUES (?, ?)', (key, payload))
+            conn.execute('DELETE FROM menus WHERE rowid IN '
+                         '(SELECT rowid FROM menus ORDER BY rowid DESC LIMIT -1 OFFSET ?)',
+                         (_MAX_MENUS,))
+
+
 def clear():
     """清空缓存并回收磁盘空间"""
-    global _conn
+    global _conn, _menu_epoch
     with _lock:
+        _menu_epoch += 1
         if _conn is None and not os.path.exists(_CACHE_DB):
             return
         conn = _get_conn()
+        conn.execute('DELETE FROM menus')
         conn.execute('DELETE FROM cache')
         conn.commit()
         try:
@@ -247,7 +277,7 @@ def stats():
             }
         conn = _get_conn()
         cur = conn.execute('SELECT COUNT(*) FROM cache')
-        count = cur.fetchone()[0]
+        count = cur.fetchone()[0] + conn.execute('SELECT COUNT(*) FROM menus').fetchone()[0]
         disk_bytes = _get_disk_size_bytes()
     size_bytes = 0 if (count == 0 and disk_bytes == 0) else disk_bytes
     return {

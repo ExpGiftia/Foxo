@@ -2,6 +2,7 @@
 
 import time
 import hashlib
+import json
 import queue
 import re
 import threading
@@ -16,7 +17,7 @@ from foxo.translation import (
     translate_one, is_target_language, translate_pool, get_translate_pool, lookup_glossary_exact,
 )
 from foxo.capture import (
-    get_window_rect, is_window_valid, capture_fullscreen, capture_region, close_thread_mss,
+    get_window_rect, is_window_valid, window_obscured, capture_fullscreen, capture_region, close_thread_mss,
     frame_hash, frame_hash_distance, frame_hash_local_distance,
 )
 from foxo.color_sampler import sample_box_style
@@ -1183,6 +1184,7 @@ class TranslationWorker(QThread):
         self.provider = provider
         self.force_refresh = force_refresh
         self.initial_frame = initial_frame
+        self.require_window_capture = False
         self._abort = False
         self._cancel_event = threading.Event()
 
@@ -1240,13 +1242,25 @@ class TranslationWorker(QThread):
                  config.get('ocr_conf_threshold'), config.get('enable_multi_scale'),
                  config.get('adaptive_overlay_color'), config.get('translation_source'),
                  config.get('ai', {}).get('model'), config.get('ai', {}).get('base_url'),
-                 _ocr_kwargs(self.mode), _ocr_max_width(self.mode))
+                 _ocr_kwargs(self.mode), _ocr_max_width(self.mode),
+                 config.get('enable_cache', True), config.get('sentence_mode', False),
+                 config.get('filter_url_meaningless', True), config.get('capture_engine'))
         memory = _state.menu_memory
         if memory is None or memory.scope != scope:
             if memory is not None and memory.pages:
                 _state.clear_dedup()
                 _state.prev_frame = _state.prev_ocr_results = None
-            memory = _state.menu_memory = MenuMemory(scope)
+            disk_scope = None
+            if config.get('enable_cache', True) and _HAS_CACHE:
+                from foxo.config import game_dict
+                pack = pack_manager.get_active_pack()
+                # Handles, screen origin and pack object IDs change on restart.
+                # Boxes are relative to the frame. Include dictionary content.
+                stable = ('menu-v1', self.mode, img.shape, scope[6:10], scope[11:],
+                          getattr(pack, 'raw_data', None), game_dict)
+                disk_scope = hashlib.sha256(json.dumps(stable, sort_keys=True,
+                                                       ensure_ascii=False).encode()).digest()
+            memory = _state.menu_memory = MenuMemory(scope, disk_scope)
         return memory
 
     def _show_prediction(self, labels, offset_x, offset_y):
@@ -1270,14 +1284,25 @@ class TranslationWorker(QThread):
         self.batch_done.emit()
 
     def _safe_capture_region(self, x, y, w, h, use_dxgi):
-        if self.mode == 'window' and config.get('capture_engine') == 'wgc':
-            try:
-                from foxo.wgc_capture import capture_window_wgc
-                frame = capture_window_wgc(self.target_hwnd, (x, y, w, h))
-                if frame is not None:
-                    return frame
-            except Exception as exc:
-                print(f'[WGC] {exc}')
+        if self.mode == 'window':
+            if window_obscured(self.target_hwnd):
+                return None
+            if self.require_window_capture or config.get('capture_engine') == 'wgc':
+                from foxo.wgc_capture import capture_window_wgc, is_available
+                if is_available():
+                    try:
+                        # Do not alternate between the target and the composited
+                        # desktop during resize, session startup or a dropped frame.
+                        frame = capture_window_wgc(self.target_hwnd, (x, y, w, h))
+                        if frame is None:
+                            self.finished_status.emit('WGC 暂无可用画面，等待下一帧')
+                        return frame
+                    except Exception as exc:
+                        print(f'[WGC] {exc}')
+                        return None
+                if self.require_window_capture:
+                    self.finished_status.emit('覆盖层无法排除，请安装 Windows Capture 或隐藏译文')
+                    return None
         img = capture_region_dxgi(x, y, w, h) if use_dxgi else None
         if img is None:
             try:
@@ -1406,7 +1431,14 @@ class TranslationWorker(QThread):
             if self._abort:
                 return
             if prediction:
-                self._show_prediction(prediction.labels, offset_x, offset_y)
+                # A partial hit on the current menu is not a new complete batch.
+                # Keep labels in place until OCR resolves the changed tiles.
+                visible = {(i['x1'], i['y1'], i['text'], i['translated'])
+                           for i in _state.last_anchored_items}
+                if not prediction.dirty or any(
+                        (i['x1'], i['y1'], i['text'], i['translated']) not in visible
+                        for i in prediction.labels):
+                    self._show_prediction(prediction.labels, offset_x, offset_y)
                 if not prediction.dirty:
                     _state.prev_frame = img.copy()
                     _state.prev_ocr_results = prediction.ocr
@@ -1438,9 +1470,8 @@ class TranslationWorker(QThread):
             elif memory and menu_text_changed(img):
                 # No verified labels remain. A digit may be smaller than one MAD block.
                 can_incremental = False
-                if memory.pages and (any(_extract_digits(i['text']) for i in _state.last_anchored_items)
-                                     or (_state.last_frame_hash is not None and
-                                         frame_hash_distance(start_frame_hash, _state.last_frame_hash) >= 12)):
+                if (memory.pages and _state.last_frame_hash is not None and
+                        frame_hash_distance(start_frame_hash, _state.last_frame_hash) >= 12):
                     self._show_prediction([], offset_x, offset_y)
             elif can_incremental:
                 block_size = config.get('dirty_block_size', 32)

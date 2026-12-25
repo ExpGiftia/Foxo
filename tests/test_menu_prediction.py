@@ -62,6 +62,39 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(errors, [])
         return [t for t, _ in self.events]
 
+    def test_persistent_exact_page_and_clear(self):
+        from foxo import translate_cache as db
+        with tempfile.TemporaryDirectory() as folder, patch.object(db, '_conn', None), \
+                patch.object(db, '_CACHE_DB', str(Path(folder) / 'test.sqlite')), \
+                patch.dict(cfg.config, enable_cache=True):
+            try:
+                self.scan(self.a, self.rows)
+                self.assertTrue(db._conn)
+                db._conn.close()
+                db._conn = None
+                worker.reset_dedup_state()
+                self.assertEqual(self.scan(self.a, pid=99), ['画面设置', '剩余12次'])
+                worker.reset_dedup_state()
+                with patch.dict(cfg.config, enable_cache=False):
+                    self.assertIn('ocr', self.scan(self.a, self.rows))
+                worker.reset_dedup_state()
+                with patch.dict(cfg.config, ocr_rec_variant='cpu_fast'):
+                    self.assertIn('ocr', self.scan(self.a, self.rows))
+                db.clear()
+                worker.reset_dedup_state()
+                self.assertIn('ocr', self.scan(self.a, self.rows))
+            finally:
+                db.clear()
+
+    def test_counter_update_does_not_repaint_partial_menu_before_ocr(self):
+        self.scan(self.a, self.rows)
+        changed = self.a.copy()
+        changed[287, 449] = 0
+        events = self.scan(changed, [(rect(24, 28), '残り13回', .99)])
+        self.assertEqual(events[0], 'ocr')
+        self.assertIn('剩余13次', events)
+        self.assertNotIn('剩余12次', events)
+
     def test_return_to_menu_skips_ocr_and_keeps_screen_coordinates(self):
         self.assertEqual(self.scan(self.a, self.rows), ['ocr', '画面设置', '剩余12次'])
         boxes = self.events[1:]

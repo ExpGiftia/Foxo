@@ -1,6 +1,6 @@
 """翻译覆盖层 - 原位底色融合、精准复用防闪烁、鼠标穿透 + 防截屏自捕获"""
 
-from PySide6.QtCore import Qt, QRect, QRectF, Property, QPropertyAnimation, QEasingCurve
+from PySide6.QtCore import Qt, QRect, QRectF, Property
 from PySide6.QtGui import (
     QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QColor, QPen,
 )
@@ -256,6 +256,7 @@ class TranslationOverlay(QWidget):
         self.labels = []
         self._old_labels = []
         self._visible = False
+        self.capture_excluded = True
         self._user_hidden = False  # F7 全局临时隐藏开关
         self._stale_labels = {}    # id(label) -> label, 待确认是否复用
         self._phys_rect = None     # (px, py, pw, ph) 覆盖层对应的物理像素矩形
@@ -286,6 +287,8 @@ class TranslationOverlay(QWidget):
                 # 跨不同缩放比显示器迁移前先同步目标屏幕，避免 Qt 沿用旧 DPR
                 win_handle.setScreen(target_screen)
                 screen_changed = True
+                if self.isVisible():
+                    self.capture_excluded = make_click_through(self)
         if screen_changed or self.geometry() != qt_rect:
             self.setGeometry(qt_rect)
 
@@ -307,7 +310,7 @@ class TranslationOverlay(QWidget):
             if self.labels and not self.isVisible():
                 make_click_through(self, exclude_from_capture=True)
                 self.show()
-                make_click_through(self, exclude_from_capture=True)
+                self.capture_excluded = make_click_through(self, exclude_from_capture=True)
                 self._visible = True
 
     def is_user_hidden(self):
@@ -810,23 +813,16 @@ class TranslationOverlay(QWidget):
                 label.setFixedWidth(final_w)
                 label.setGeometry(new_geo)
                 self.labels.append(label)
-                # 新出现的译文柔和 150ms OutQuart 自绘透明淡入（不使用 QGraphicsOpacityEffect 离屏缓存模糊）
-                label._set_fade_opacity(0.0)
+                # Replacement labels must cover the source on their first paint.
                 label.show()
-                anim = QPropertyAnimation(label, b'fadeOpacity', label)
-                anim.setDuration(150)
-                anim.setStartValue(0.0)
-                anim.setEndValue(1.0)
-                anim.setEasingCurve(QEasingCurve.OutQuart)
-                label._fade_anim = anim
-                anim.start()
 
         if not self._visible and not self._user_hidden:
             make_click_through(self, exclude_from_capture=True)
             self.show()
-            make_click_through(self, exclude_from_capture=True)
+            self.capture_excluded = make_click_through(self, exclude_from_capture=True)
             self._visible = True
 
     def hide_overlay(self):
         self.clear_labels()
+        self.capture_excluded = True
         self._user_hidden = False

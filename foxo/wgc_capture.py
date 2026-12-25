@@ -117,13 +117,9 @@ def _align_frame_to_rect(rgb: np.ndarray, hwnd_val: int, target_rect):
             if 0 <= ox and 0 <= oy and (ox + tw) <= fw and (oy + th) <= fh:
                 return np.ascontiguousarray(rgb[oy:oy + th, ox:ox + tw])
 
-    for bl, bt, _bw, _bh in raw_rects:
-        ox = tx - bl
-        oy = ty - bt
-        if 0 <= ox and 0 <= oy and (ox + tw) <= fw and (oy + th) <= fh:
-            return np.ascontiguousarray(rgb[oy:oy + th, ox:ox + tw])
-
-    return np.ascontiguousarray(rgb[:th, :tw])
+    # During a resize the buffered frame can still belong to the old bounds.
+    # Guessing a top-left crop shifts every OCR box and poisons menu prediction.
+    return None
 
 
 class _WgcWindowSession:

@@ -37,7 +37,7 @@ from foxo.translation import (
 )
 from foxo.capture import (
     enum_visible_windows, capture_fullscreen,
-    get_window_rect, get_window_process_id, is_window_valid, frame_hash, frame_hash_distance,
+    get_window_rect, get_window_process_id, is_window_valid, window_obscured, frame_hash, frame_hash_distance,
     frame_hash_local_distance,
 )
 from foxo.logo import load_logo_icon, load_logo_icon_tight
@@ -2151,7 +2151,7 @@ class SettingsPanel(QFrame):
             core_lay.addWidget(div)
 
             simple_items = [
-                ('菜单预测', '记住本次翻译中出现过的菜单，先显示匹配的译文，再识别变化区域',
+                ('菜单预测', '开启翻译缓存后本地记住菜单文字、译文、位置和指纹，不保存截图。清除缓存可删除记录',
                     'menu_prediction', True, True),
                 ('显卡加速 OCR (DirectML)', '使用独显/核显加速 RapidOCR 日文模型识别，兼顾高精度与低延迟',
                     'use_directml', True, _DIRECTML_AVAILABLE),
@@ -2274,7 +2274,7 @@ class SettingsPanel(QFrame):
 
         # 黄金级引擎开关项（内联卡片）
         gold_items = [
-            ('菜单预测', '记住本次翻译中出现过的菜单，先显示匹配的译文，再识别变化区域',
+            ('菜单预测', '开启翻译缓存后本地记住菜单文字、译文、位置和指纹，不保存截图。清除缓存可删除记录',
                 'menu_prediction', True, True),
             ('显卡加速 OCR (DirectML)', '使用独显/核显加速 RapidOCR，免去纯 CPU 高耗时推理',
                 'use_directml', True, _DIRECTML_AVAILABLE),
@@ -2549,7 +2549,7 @@ class SettingsPanel(QFrame):
     def _on_perf_toggle(self, key, value):
         config[key] = value
         save_config(config)
-        if key == 'menu_prediction':
+        if key in ('menu_prediction', 'enable_cache'):
             reset_dedup_state()
         if key == 'use_directml':
             reset_ocr_engine()
@@ -3915,6 +3915,7 @@ class SettingsWindow(QWidget):
         self._dispatch_started_at = None
         self._last_process_ms = 500  # 上次处理耗时估计，用于动态间隔
 
+        self._obscured_frames = 0
         self._base_interval = self._compute_base_interval()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.check_and_dispatch)
@@ -3956,7 +3957,7 @@ class SettingsWindow(QWidget):
             w.deleteLater()
 
     def stop_translation(self):
-        if config.get('capture_engine') == 'wgc':
+        if self.mode == 'window' or config.get('capture_engine') == 'wgc':
             from foxo.wgc_capture import release_wgc_capture
             release_wgc_capture()
         self.running = False
@@ -3995,6 +3996,8 @@ class SettingsWindow(QWidget):
             force_refresh=force_refresh,
             initial_frame=initial_frame,
         )
+        worker.require_window_capture = (self.mode == 'window' and self.overlay.isVisible()
+                                         and not self.overlay.capture_excluded)
         self.worker = worker
         worker.result_ready.connect(self.on_result_ready)
         worker.batch_start.connect(self.on_batch_start)
@@ -4062,23 +4065,30 @@ class SettingsWindow(QWidget):
             return
         if self.overlay.is_user_hidden():
             return
+        if self.mode == 'window':
+            valid = is_window_valid(self.target_hwnd, self.target_pid)
+            if not valid or window_obscured(self.target_hwnd):
+                if self.worker and self.worker.isRunning():
+                    self._abort_active_worker()
+                # A single transient popup must not tear down all labels.
+                if valid and not getattr(self, '_obscured_frames', 0):
+                    self._obscured_frames = 1
+                    return
+                if getattr(self, '_obscured_frames', 0) != 2:
+                    self.overlay.clear_labels()
+                    reset_dedup_state()
+                    self._last_frame_hash = None
+                    self._obscured_frames = 2
+                return
+            if getattr(self, '_obscured_frames', 0) == 1:
+                reset_dedup_state()
+            self._obscured_frames = 0
         if self.worker and self.worker.isRunning():
             return
 
         import time
         initial_frame = None
         is_subtitle_mode = self.mode in ('region', 'window')
-
-        if self.mode == 'window':
-            if not is_window_valid(self.target_hwnd, self.target_pid):
-                self.overlay.clear_labels()
-                reset_dedup_state()
-                return
-            _x, _y, w, h = get_window_rect(self.target_hwnd)
-            if w <= 0 or h <= 0:
-                self.overlay.clear_labels()
-                reset_dedup_state()
-                return
 
         if not is_subtitle_mode and config.get('frame_hash', True):
             img = None
