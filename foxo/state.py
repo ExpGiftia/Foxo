@@ -34,6 +34,7 @@ class TranslationState:
         """仅重置跨帧、去重与锚定状态并递增代数（保留已加载的 OCR 引擎会话）"""
         with self._lock:
             self._epoch += 1
+            self.menu_memory = None
             self._prev_frame = None
             self._prev_ocr_results = None
             self._last_texts_hash = None

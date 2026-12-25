@@ -300,7 +300,7 @@ def _show_input_dialog(parent, title, label, items=None, default=0, editable=Fal
     return dlg.textValue(), result == QDialog.Accepted
 
 
-from foxo.worker import TranslationWorker, reset_dedup_state, reset_ocr_engine, get_stable_text_frames
+from foxo.worker import TranslationWorker, reset_dedup_state, reset_ocr_engine, get_stable_text_frames, menu_text_changed
 from foxo.ui.overlay import TranslationOverlay
 from foxo.ui.region_selector import RegionSelector
 from foxo.ui.game_dict_dialog import GameDictDialog
@@ -5069,6 +5069,8 @@ class SettingsPanel(QFrame):
             simple_items = [
                 ('显卡加速 OCR (DirectML)', '使用独显/核显加速 RapidOCR 日文模型识别，兼顾高精度与低延迟',
                     'use_directml', True, _DIRECTML_AVAILABLE),
+                ('菜单预测', '复用已确认的菜单译文。开启翻译缓存后会在本地保存文字、译文、位置和指纹，不保存截图。',
+                    'menu_prediction', False, True),
                 ('翻译结果缓存', 'SQLite 持久化缓存翻译结果，重复内容 0 延迟',
                     'enable_cache', True, _CACHE_AVAILABLE),
                 ('过滤 URL/代码', '过滤 URL、路径、代码符号等无意义内容',
@@ -5144,6 +5146,8 @@ class SettingsPanel(QFrame):
                 'use_directml', True, _DIRECTML_AVAILABLE),
             ('PP-OCRv5 日文增强模型', 'RapidOCR 优先加载 PP-OCRv5 日文增强检测与识别模型，显著提升假名与描边字准确率',
                 'ocr_rapid_jp_model', True, True),
+            ('菜单预测', '复用已确认的菜单译文。开启翻译缓存后会在本地保存文字、译文、位置和指纹，不保存截图。',
+                'menu_prediction', False, True),
             ('翻译结果缓存', 'SQLite 持久化缓存翻译结果，重复内容 0 延迟',
                 'enable_cache', True, _CACHE_AVAILABLE),
             ('增量 OCR（脏矩形）', '全屏与游戏窗口均生效：固定 UI 不重算，仅刷新像素变化区域',
@@ -5343,6 +5347,8 @@ class SettingsPanel(QFrame):
     def _on_perf_toggle(self, key, value):
         config[key] = value
         save_config(config)
+        if key in ('menu_prediction', 'enable_cache'):
+            reset_dedup_state()
         if key in ('use_directml', 'ocr_rapid_jp_model'):
             reset_ocr_engine()
             reset_dedup_state()
@@ -9139,7 +9145,7 @@ class SettingsWindow(QWidget):
             local_dist = frame_hash_local_distance(cur_hash, last_hash)
             frame_thresh = int(config.get('frame_hash_threshold', 4))
             local_thresh = max(frame_thresh + 2, 6)
-            if dist < frame_thresh and local_dist < local_thresh:
+            if dist < frame_thresh and local_dist < local_thresh and not menu_text_changed(img):
                 self._pending_change_frames = 0
                 return
             # 页面关闭/切页/局部面板切换直接跳过确认帧与稳定期冷却，零延迟响应

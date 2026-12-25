@@ -24,6 +24,8 @@ _CACHE_DB = os.path.join(DATA_DIR, 'translate_cache.db')
 _LEGACY_MIGRATION_PACK = 'azur_promilia'
 _lock = threading.Lock()
 _conn = None
+_menu_epoch = 0
+_MAX_MENUS = 512
 _MAX_ENTRIES = 10000
 _writes_since_cleanup = 0
 _IN_CHUNK_SIZE = 500
@@ -133,6 +135,8 @@ def _get_conn():
             )
         ''')
         # text_hash 已为复合主键最左前缀，移除冗余旧索引
+        _conn.execute('CREATE TABLE IF NOT EXISTS menu_pages ('
+                      'key TEXT PRIMARY KEY, payload BLOB NOT NULL, game_pack TEXT NOT NULL)')
         _conn.execute('DROP INDEX IF EXISTS idx_hash')
         cols = {row[1] for row in _conn.execute('PRAGMA table_info(cache)').fetchall()}
         if 'last_used_at' not in cols:
@@ -405,10 +409,36 @@ def _drop_db_files(conn):
             pass
 
 
+def menu_epoch():
+    return _menu_epoch
+
+
+def menu_read(key, epoch):
+    with _lock:
+        if epoch != _menu_epoch or (_conn is None and not os.path.exists(_CACHE_DB)):
+            return None
+        row = _get_conn().execute('SELECT payload FROM menu_pages WHERE key=?', (key,)).fetchone()
+        return row[0] if row else None
+
+
+def menu_write(key, payload, epoch, game_pack):
+    # Bound the database and reject results from a worker started before Clear.
+    with _lock:
+        if epoch != _menu_epoch or len(payload) > 128 * 1024:
+            return
+        conn = _get_conn()
+        with conn:
+            conn.execute('INSERT OR REPLACE INTO menu_pages VALUES (?, ?, ?)', (key, payload, _resolve_game_pack(game_pack)))
+            conn.execute('DELETE FROM menu_pages WHERE rowid IN '
+                         '(SELECT rowid FROM menu_pages ORDER BY rowid DESC LIMIT -1 OFFSET ?)',
+                         (_MAX_MENUS,))
+
+
 def clear(game_pack=None):
     """清空缓存：game_pack=None 清空全部游戏并回收磁盘；指定 game_pack 时仅清空该游戏分区"""
-    global _writes_since_cleanup, _l1_db_path
+    global _writes_since_cleanup, _l1_db_path, _menu_epoch
     with _lock:
+        _menu_epoch += 1
         _sync_l1_db()
         if game_pack is None:
             _writes_since_cleanup = 0
@@ -418,6 +448,7 @@ def clear(game_pack=None):
             if _conn is None and not os.path.exists(_CACHE_DB):
                 return
             conn = _get_conn()
+            conn.execute('DELETE FROM menu_pages')
             conn.execute('DELETE FROM cache')
             conn.commit()
             _drop_db_files(conn)
@@ -431,10 +462,11 @@ def clear(game_pack=None):
         if _conn is None and not os.path.exists(_CACHE_DB):
             return
         conn = _get_conn()
+        conn.execute('DELETE FROM menu_pages WHERE game_pack=?', (pack_key,))
         conn.execute('DELETE FROM cache WHERE game_pack=?', (pack_key,))
         conn.commit()
         remaining = conn.execute('SELECT COUNT(*) FROM cache').fetchone()[0]
-        if remaining == 0:
+        if remaining == 0 and not conn.execute('SELECT 1 FROM menu_pages LIMIT 1').fetchone():
             _writes_since_cleanup = 0
             _l1_cache.clear()
             _pending_touches.clear()

@@ -1,5 +1,7 @@
 """后台翻译工作线程：多 OCR 后端（WinRT 原生 / RapidOCR）+ 真局部增量更新 + 原位底色采样"""
 
+import hashlib
+import json
 import time
 import math
 import queue
@@ -9,6 +11,9 @@ from concurrent.futures import as_completed, TimeoutError as FuturesTimeoutError
 
 from PySide6.QtCore import QThread, Signal
 
+from foxo import translate_cache
+from foxo.menu_prediction import MenuMemory, fingerprint
+from foxo.game_pack import pack_manager
 from foxo.translation import (
     translate_one, translate_batch_non_ai,
     translate_pool, get_translate_pool,
@@ -513,6 +518,19 @@ def _check_text_retention_winrt(check_img, orig_texts, src_lang, dest_lang, orig
     except Exception:
         return best_score
     return best_score
+
+
+def menu_text_changed(img):
+    """Catch small edits such as counters even when the coarse screen hash is stable."""
+    prev = _state.prev_frame
+    if not config.get('menu_prediction', False) or prev is None or prev.shape != img.shape:
+        return False
+    for item in _state.last_anchored_items:
+        x = slice(max(0, int(item['x1']) - 12), int(item['x2']) + 13)
+        y = slice(max(0, int(item['y1']) - 6), int(item['y2']) + 7)
+        if not np.array_equal(prev[y, x], img[y, x]):
+            return True
+    return False
 
 
 def reset_dedup_state():
@@ -1491,6 +1509,65 @@ class TranslationWorker(QThread):
                 return
             _state.last_anchored_items = anchored
 
+    def _menu_memory(self, img, offset_x, offset_y):
+        if (self.force_refresh or self.single_shot or self.mode not in ('window', 'fullscreen')
+                or not config.get('menu_prediction', False)
+                or (config.get('enable_temporal_filter', True)
+                    and int(config.get('temporal_confirm_frames', 1)) > 1)):
+            _state.menu_memory = None
+            return None
+        scope = (self.mode, self.target_hwnd, self.local_only, offset_x, offset_y, img.shape,
+                 self.src_lang, self.dest_lang, self.provider, config.get('active_game_pack'),
+                 id(pack_manager.get_active_pack()), config.get('ocr_engine'), config.get('ocr_rapid_jp_model'),
+                 config.get('ocr_jp_ui_model'), config.get('use_directml'),
+                 config.get('ocr_conf_threshold'), config.get('enable_multi_scale'),
+                 config.get('adaptive_overlay_color'), config.get('translation_source'),
+                 config.get('ai', {}).get('model'), config.get('ai', {}).get('base_url'),
+                 _ocr_kwargs(self.mode), _ocr_max_width(self.mode),
+                 config.get('enable_cache', True), config.get('sentence_mode', False),
+                 config.get('filter_url_meaningless', True), config.get('capture_engine'))
+        memory = _state.menu_memory
+        if memory is None or memory.scope != scope or memory.epoch != translate_cache.menu_epoch():
+            if memory is not None and memory.pages:
+                _state.last_texts_hash = _state.last_frame_hash = None
+                _state.last_anchored_items = []
+                _state.last_texts = []
+                _state.stable_text_frames = 0
+                _state.prev_frame = _state.prev_ocr_results = None
+            disk_scope = None
+            if config.get('enable_cache', True) and _HAS_CACHE:
+                from foxo.config import game_dict
+                pack = pack_manager.get_active_pack()
+                # Handles, screen origin and pack object IDs change on restart.
+                # Boxes are relative to the frame. Include dictionary content.
+                stable = ('menu-v1', self.mode, self.local_only, img.shape, scope[6:10], scope[11:],
+                          getattr(pack, 'raw_data', None), game_dict)
+                disk_scope = hashlib.sha256(json.dumps(stable, sort_keys=True,
+                                                       ensure_ascii=False).encode()).digest()
+            memory = _state.menu_memory = MenuMemory(
+                scope, disk_scope, config.get('active_game_pack', 'none'))
+        return memory
+
+    def _show_prediction(self, labels, offset_x, offset_y):
+        # Keep overlay bookkeeping aligned with the currently visible subset.
+        # A subsequent OCR batch can reuse these labels without flashing.
+        signature = _texts_hash([(item['box'], item['text']) for item in labels])
+        if (signature == _state.last_texts_hash and
+                [(i['box'], i['translated']) for i in labels] ==
+                [(i['box'], i['translated']) for i in _state.last_anchored_items]):
+            _state.stable_text_frames += 1
+            return
+        _state.last_texts_hash = signature
+        _state.last_anchored_items = labels
+        _state.last_texts = [item['text'] for item in labels]
+        _state.stable_text_frames = 0
+        self.batch_start.emit(len(labels))
+        for item in labels:
+            if not item['suppressed']:
+                box = [[x + offset_x, y + offset_y] for x, y in item['box']]
+                self.result_ready.emit(box, item['translated'], dict(item['style']))
+        self.batch_done.emit()
+
     def _safe_capture_region(self, x, y, w, h, use_dxgi, allow_wgc=True):
         if allow_wgc and _use_wgc_capture() and capture_region_wgc is not None:
             img = capture_region_wgc(x, y, w, h)
@@ -1662,6 +1739,31 @@ class TranslationWorker(QThread):
 
             start_frame_hash = frame_hash(img)
 
+            with _state.lock:
+                if not self._can_commit_state(state_epoch):
+                    return
+                memory = self._menu_memory(img, offset_x, offset_y)
+            signature = fingerprint(img) if memory else None
+            prediction = memory.predict(signature, img.shape) if memory else None
+            if not self._can_commit_state(state_epoch):
+                return
+            if prediction:
+                # A partial hit on the current menu is not a new complete batch.
+                # Keep labels in place until OCR resolves the changed tiles.
+                visible = {(i['x1'], i['y1'], i['text'], i['translated'])
+                           for i in _state.last_anchored_items}
+                if not prediction.dirty or any(
+                        (i['x1'], i['y1'], i['text'], i['translated']) not in visible
+                        for i in prediction.labels):
+                    self._show_prediction(prediction.labels, offset_x, offset_y)
+                if not prediction.dirty:
+                    _state.prev_frame = img.copy()
+                    _state.prev_ocr_results = prediction.ocr
+                    _state.last_frame_hash = start_frame_hash
+                    _state.empty_ocr_streak = 0
+                    self.finished_status.emit('菜单预测命中，保持译文')
+                    return
+
             # === 1.5 真局部脏矩形检测（同时支持 fullscreen 与 window 游戏窗口模式！）===
             prev_frame = None if self.force_refresh else _state.prev_frame
             prev_ocr_results = None if self.force_refresh else _state.prev_ocr_results
@@ -1675,7 +1777,19 @@ class TranslationWorker(QThread):
             )
 
             dirty_rects = []
-            if can_incremental:
+            if prediction:
+                # Only reuse OCR outside tiles verified against this same page.
+                prev_ocr_results = prediction.ocr
+                dirty_rects = prediction.dirty
+                can_incremental = (config.get('enable_incremental_ocr', True)
+                                   and merge_nearby_rects is not None and len(dirty_rects) <= 96)
+            elif memory and menu_text_changed(img):
+                # No verified labels remain. A digit may be smaller than one MAD block.
+                can_incremental = False
+                if (memory.pages and _state.last_frame_hash is not None and
+                        frame_hash_distance(start_frame_hash, _state.last_frame_hash) >= 12):
+                    self._show_prediction([], offset_x, offset_y)
+            elif can_incremental:
                 block_size = config.get('dirty_block_size', 32)
                 threshold = config.get('dirty_threshold', 8)
                 dirty_rects = compute_dirty_rects(prev_frame, img, block_size, threshold)
@@ -1963,6 +2077,17 @@ class TranslationWorker(QThread):
                 line_metas = [p[1] for p in paired]
 
             # === 4. 精确位置+内容哈希去重 + 动态背景文字锚定复用 + 静态单帧漏检保护 ===
+            clipboard_hit = False
+            def remember_menu():
+                if (memory and memory is _state.menu_memory and self._can_commit_state(state_epoch)
+                        and not clipboard_hit and not has_unconfirmed_texts and not carried_miss_indices
+                        and all(item['text'] == to_translate[idx][1]
+                                for idx, item in anchored_matched_map.items())
+                        and len(_state.last_anchored_items) == len(to_translate)
+                        and all(item['text'] == text and item['box'] == box
+                                for item, (box, text) in zip(_state.last_anchored_items, to_translate))):
+                    memory.learn(signature, img, _state.last_anchored_items, normalized_ocr)
+
             cur_texts_hash = _texts_hash(to_translate)
             if not self.force_refresh and cur_texts_hash == _state.last_texts_hash:
                 for item in _state.last_anchored_items:
@@ -2143,6 +2268,7 @@ class TranslationWorker(QThread):
                 if resolved[i] is None:
                     echo_hit = lookup_clipboard_echo(t, src_lang=self.src_lang, dest_lang=self.dest_lang)
                     if echo_hit is not None:
+                        clipboard_hit = True
                         resolved[i] = echo_hit
                         continue
                     exact = lookup_glossary_exact(t)
@@ -2186,6 +2312,7 @@ class TranslationWorker(QThread):
                     to_translate, resolved, styles, carried_miss_counts=carried_miss_counts,
                     expected_epoch=state_epoch,
                 )
+                remember_menu()
                 elapsed = time.time() - start_time
                 hit_tag = '本地命中' if self.local_only else '缓存命中'
                 self.finished_status.emit(f'完成 ({elapsed:.2f}s, {hit_tag})')
@@ -2775,6 +2902,7 @@ class TranslationWorker(QThread):
                 to_translate, resolved, styles, carried_miss_counts=carried_miss_counts,
                 expected_epoch=state_epoch,
             )
+            remember_menu()
             elapsed = time.time() - start_time
             self.finished_status.emit(f'完成 ({elapsed:.2f}s)')
             batch_started = False

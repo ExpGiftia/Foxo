@@ -168,6 +168,9 @@ _TRANSLATIONS = {
     '截图引擎': {'en': 'Screenshot Engine'},
     'DXGI 高速（推荐）': {'en': 'DXGI Fast (Recommended)'},
     'mss 兼容（旧方案）': {'en': 'mss Compatible (Legacy)'},
+    '菜单预测': {'en': 'Menu prediction'},
+    '复用已确认的菜单译文。开启翻译缓存后会在本地保存文字、译文、位置和指纹，不保存截图。': {
+        'en': 'Reuse confirmed menu translations. With translation caching enabled, text, translations, positions and fingerprints are stored locally. No screenshots are saved.'},
     '翻译结果缓存': {'en': 'Translation Cache'},
     '多尺度识别': {'en': 'Multi-scale Recognition'},
     '时空滤波': {'en': 'Temporal-Spatial Filter'},

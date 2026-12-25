@@ -186,6 +186,7 @@ DEFAULT_CONFIG = {
     'winrt_scale': 1.0,                 # WinRT 输入图像缩放倍率
     'ai_batch_max_items': 12,           # 非极速模式 AI 并发分片每批最大条数
     'stable_interval_ms': 500,          # 动态背景稳定后的温和轮询间隔
+    'menu_prediction': False,          # 可选菜单复用，随翻译缓存持久化
     'enable_cache': True,               # 翻译结果 SQLite 缓存
     'enable_incremental_ocr': True,     # 增量 OCR（脏矩形，全屏与游戏窗口均生效）
     'enable_multi_scale': True,         # 多尺度 OCR（RapidOCR CPU 小字体增强）
