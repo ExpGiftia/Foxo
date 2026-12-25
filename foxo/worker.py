@@ -1517,15 +1517,15 @@ class TranslationWorker(QThread):
             _state.menu_memory = None
             return None
         settings = (self.mode, self.local_only, img.shape,
-                 self.src_lang, self.dest_lang, self.provider, config.get('active_game_pack'),
-                 config.get('ocr_engine'), config.get('ocr_rapid_jp_model'),
-                 config.get('ocr_jp_ui_model'), config.get('use_directml'),
-                 config.get('ocr_conf_threshold'), config.get('enable_multi_scale'),
-                 config.get('adaptive_overlay_color'), config.get('translation_source'),
-                 config.get('ai', {}).get('model'), config.get('ai', {}).get('base_url'),
-                 _ocr_kwargs(self.mode), _ocr_max_width(self.mode),
-                 config.get('enable_cache', True), config.get('sentence_mode', False),
-                 config.get('filter_url_meaningless', True), config.get('capture_engine'))
+                    self.src_lang, self.dest_lang, self.provider, config.get('active_game_pack'),
+                    config.get('ocr_engine'), config.get('ocr_rapid_jp_model'),
+                    config.get('ocr_jp_ui_model'), config.get('use_directml'),
+                    config.get('ocr_conf_threshold'), config.get('enable_multi_scale'),
+                    config.get('adaptive_overlay_color'), config.get('translation_source'),
+                    config.get('ai', {}).get('model'), config.get('ai', {}).get('base_url'),
+                    _ocr_kwargs(self.mode), _ocr_max_width(self.mode),
+                    config.get('enable_cache', True), config.get('sentence_mode', False),
+                    config.get('filter_url_meaningless', True), config.get('capture_engine'))
         pack = pack_manager.get_active_pack()
         scope = (settings, self.target_hwnd, offset_x, offset_y, id(pack))
         memory = _state.menu_memory

@@ -5347,12 +5347,12 @@ class SettingsPanel(QFrame):
     def _on_perf_toggle(self, key, value):
         config[key] = value
         save_config(config)
-        if key in ('menu_prediction', 'enable_cache'):
-            reset_dedup_state()
         if key in ('use_directml', 'ocr_rapid_jp_model'):
             reset_ocr_engine()
             reset_dedup_state()
             self._refresh_ocr_gpu_model_bar()
+        elif key in ('menu_prediction', 'enable_cache'):
+            reset_dedup_state()
 
     def _add_cache_manage_bar(self, target_layout):
         """在翻译结果缓存开关下方添加当前缓存大小展示与清除按钮条"""

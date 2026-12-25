@@ -186,3 +186,15 @@ class MenuTests(unittest.TestCase):
         with patch.object(worker, 'lookup_clipboard_echo', return_value='临时回显'):
             self.scan(self.a, self.rows)
         self.assertFalse(worker._state.menu_memory.pages)
+
+    def test_default_path_skips_fingerprinting(self):
+        self.assertFalse(cfg.DEFAULT_CONFIG['menu_prediction'])
+        with patch.dict(cfg.config, menu_prediction=False), patch.object(worker, 'fingerprint') as fp:
+            self.assertEqual(self.scan(self.a, self.rows), ['ocr', '画面设置', '剩余12次'])
+            fp.assert_not_called()
+
+    def test_corrupt_persisted_page_falls_back_to_ocr(self):
+        from foxo import translate_cache as db
+        with patch.dict(cfg.config, enable_cache=True), patch.object(db, 'menu_read', return_value=b'corrupt'), \
+                patch.object(db, 'menu_write'):
+            self.assertEqual(self.scan(self.a, self.rows), ['ocr', '画面设置', '剩余12次'])
