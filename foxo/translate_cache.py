@@ -499,7 +499,10 @@ def stats(game_pack=None):
                 'size_text': '0 B',
             }
         conn = _get_conn()
-        total_count = conn.execute('SELECT COUNT(*) FROM cache').fetchone()[0]
+        # Include menu-only partitions so the settings page can clear them.
+        total_count = conn.execute(
+            'SELECT (SELECT COUNT(*) FROM cache) + (SELECT COUNT(*) FROM menu_pages)'
+        ).fetchone()[0]
         disk_bytes = _get_disk_size_bytes()
         size_bytes = 0 if (total_count == 0 and disk_bytes == 0) else disk_bytes
         if game_pack is None:
@@ -511,8 +514,9 @@ def stats(game_pack=None):
             }
         pack_key = _resolve_game_pack(game_pack)
         pack_count = conn.execute(
-            'SELECT COUNT(*) FROM cache WHERE game_pack=?',
-            (pack_key,),
+            'SELECT (SELECT COUNT(*) FROM cache WHERE game_pack=?) + '
+            '(SELECT COUNT(*) FROM menu_pages WHERE game_pack=?)',
+            (pack_key, pack_key),
         ).fetchone()[0]
         return {
             'entries': pack_count,
@@ -531,7 +535,8 @@ def stats_by_pack():
             return {}
         conn = _get_conn()
         rows = conn.execute(
-            'SELECT game_pack, COUNT(*) FROM cache GROUP BY game_pack'
+            'SELECT game_pack, COUNT(*) FROM (SELECT game_pack FROM cache '
+            'UNION ALL SELECT game_pack FROM menu_pages) GROUP BY game_pack'
         ).fetchall()
         return {str(r[0] or 'none'): int(r[1]) for r in rows}
 

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QLabel
 
 from foxo import config as config_mod
 from foxo.config import DEFAULT_CONFIG, config
@@ -78,11 +78,12 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
                 self.assertEqual(len(panel._content_frame.findChildren(NoWheelSlider)), 2)
                 self.assertEqual(len(panel._content_frame.findChildren(AnimatedToggleSwitch)), 3)
 
-                # 简约模式：性能页隐藏全部 22 个微调滑块，仅保留 3 个常用开关（DirectML + 缓存 + 过滤）
+                # 简约模式：性能页隐藏全部 22 个微调滑块，保留 4 个常用开关（DirectML + 菜单预测 + 缓存 + 过滤）
                 panel._switch_tab('perf')
                 self.app.processEvents()
                 self.assertEqual(len(panel._content_frame.findChildren(NoWheelSlider)), 0)
-                self.assertEqual(len(panel._content_frame.findChildren(AnimatedToggleSwitch)), 3)
+                self.assertIn(tr("菜单预测"), [w.text() for w in panel._content_frame.findChildren(QLabel)])
+                self.assertEqual(len(panel._content_frame.findChildren(AnimatedToggleSwitch)), 4)
 
                 # 切换至专业模式：持久化并立即展开全部选项
                 panel.set_settings_mode('pro', animate=False)
@@ -91,6 +92,7 @@ class TestSettingsSimpleAndProMode(unittest.TestCase):
                 self.assertEqual(panel._mode_seg_control.current_key(), 'pro')
                 self.assertGreaterEqual(mock_save.call_count, 1)
                 self.assertEqual(len(panel._content_frame.findChildren(NoWheelSlider)), 22)
+                self.assertIn(tr("菜单预测"), [w.text() for w in panel._content_frame.findChildren(QLabel)])
 
                 panel._switch_tab('ui')
                 self.app.processEvents()

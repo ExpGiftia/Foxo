@@ -1516,9 +1516,9 @@ class TranslationWorker(QThread):
                     and int(config.get('temporal_confirm_frames', 1)) > 1)):
             _state.menu_memory = None
             return None
-        scope = (self.mode, self.target_hwnd, self.local_only, offset_x, offset_y, img.shape,
+        settings = (self.mode, self.local_only, img.shape,
                  self.src_lang, self.dest_lang, self.provider, config.get('active_game_pack'),
-                 id(pack_manager.get_active_pack()), config.get('ocr_engine'), config.get('ocr_rapid_jp_model'),
+                 config.get('ocr_engine'), config.get('ocr_rapid_jp_model'),
                  config.get('ocr_jp_ui_model'), config.get('use_directml'),
                  config.get('ocr_conf_threshold'), config.get('enable_multi_scale'),
                  config.get('adaptive_overlay_color'), config.get('translation_source'),
@@ -1526,6 +1526,8 @@ class TranslationWorker(QThread):
                  _ocr_kwargs(self.mode), _ocr_max_width(self.mode),
                  config.get('enable_cache', True), config.get('sentence_mode', False),
                  config.get('filter_url_meaningless', True), config.get('capture_engine'))
+        pack = pack_manager.get_active_pack()
+        scope = (settings, self.target_hwnd, offset_x, offset_y, id(pack))
         memory = _state.menu_memory
         if memory is None or memory.scope != scope or memory.epoch != translate_cache.menu_epoch():
             if memory is not None and memory.pages:
@@ -1537,10 +1539,9 @@ class TranslationWorker(QThread):
             disk_scope = None
             if config.get('enable_cache', True) and _HAS_CACHE:
                 from foxo.config import game_dict
-                pack = pack_manager.get_active_pack()
                 # Handles, screen origin and pack object IDs change on restart.
                 # Boxes are relative to the frame. Include dictionary content.
-                stable = ('menu-v1', self.mode, self.local_only, img.shape, scope[6:10], scope[11:],
+                stable = ('menu-v1', settings,
                           getattr(pack, 'raw_data', None), game_dict)
                 disk_scope = hashlib.sha256(json.dumps(stable, sort_keys=True,
                                                        ensure_ascii=False).encode()).digest()
@@ -1747,6 +1748,8 @@ class TranslationWorker(QThread):
             prediction = memory.predict(signature, img.shape) if memory else None
             if not self._can_commit_state(state_epoch):
                 return
+            if prediction and memory.epoch != translate_cache.menu_epoch():
+                return
             if prediction:
                 # A partial hit on the current menu is not a new complete batch.
                 # Keep labels in place until OCR resolves the changed tiles.
@@ -1757,10 +1760,13 @@ class TranslationWorker(QThread):
                         for i in prediction.labels):
                     self._show_prediction(prediction.labels, offset_x, offset_y)
                 if not prediction.dirty:
-                    _state.prev_frame = img.copy()
-                    _state.prev_ocr_results = prediction.ocr
-                    _state.last_frame_hash = start_frame_hash
-                    _state.empty_ocr_streak = 0
+                    with _state.lock:
+                        if not self._can_commit_state(state_epoch):
+                            return
+                        _state.prev_frame = img.copy()
+                        _state.prev_ocr_results = prediction.ocr
+                        _state.last_frame_hash = start_frame_hash
+                        _state.empty_ocr_streak = 0
                     self.finished_status.emit('菜单预测命中，保持译文')
                     return
 
@@ -2078,6 +2084,7 @@ class TranslationWorker(QThread):
 
             # === 4. 精确位置+内容哈希去重 + 动态背景文字锚定复用 + 静态单帧漏检保护 ===
             clipboard_hit = False
+
             def remember_menu():
                 if (memory and memory is _state.menu_memory and self._can_commit_state(state_epoch)
                         and not clipboard_hit and not has_unconfirmed_texts and not carried_miss_indices

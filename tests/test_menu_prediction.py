@@ -150,3 +150,39 @@ class MenuTests(unittest.TestCase):
         self.assertNotIn(old, memory.pages)
         self.assertEqual(len(memory.pages), MAX_PAGES)
         self.assertEqual(memory.predict(old, self.a.shape).dirty, [(640, 384, 1, 1)])
+
+    def test_clear_only_selected_pack_and_reject_late_writes(self):
+        from foxo import translate_cache as db
+        with tempfile.TemporaryDirectory() as folder, patch.object(db, '_conn', None), \
+                patch.object(db, '_CACHE_DB', str(Path(folder) / 'menus.db')):
+            try:
+                epoch = db.menu_epoch()
+                db.menu_write('a', b'first', epoch, 'first')
+                db.menu_write('b', b'second', epoch, 'second')
+                self.assertEqual(db.stats('first')['entries'], 1)
+                db.clear('first')
+                db.menu_write('a', b'late', epoch, 'first')
+                self.assertIsNone(db.menu_read('a', db.menu_epoch()))
+                self.assertEqual(db.menu_read('b', db.menu_epoch()), b'second')
+                self.assertEqual(db.stats_by_pack(), {'second': 1})
+            finally:
+                db.clear()
+
+    def test_abort_during_prediction_never_repaints(self):
+        self.scan(self.a, self.rows)
+        memory = worker._state.menu_memory
+        predict = memory.predict
+
+        def reset(*args):
+            worker.reset_dedup_state()
+            return predict(*args)
+
+        with patch.object(memory, 'predict', side_effect=reset):
+            self.assertEqual(self.scan(self.a), [])
+        self.assertIsNone(worker._state.menu_memory)
+        self.assertIsNone(worker._state.prev_frame)
+
+    def test_clipboard_echo_is_not_learned(self):
+        with patch.object(worker, 'lookup_clipboard_echo', return_value='临时回显'):
+            self.scan(self.a, self.rows)
+        self.assertFalse(worker._state.menu_memory.pages)
