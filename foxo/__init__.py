@@ -1,4 +1,4 @@
 """Foxo - Anti-cheat safe real-time in-place OCR overlay translator for games."""
 
-__version__ = '0.7.2'
+__version__ = '0.7.3-beta.1'
 __app_name__ = 'Foxo'

@@ -3,7 +3,7 @@
 from collections import OrderedDict
 from dataclasses import dataclass
 from hashlib import sha256
-from math import ceil
+from math import ceil, isfinite
 
 import json
 import sqlite3
@@ -24,6 +24,24 @@ def fingerprint(image):
         sha256(np.ascontiguousarray(image[y:y + TILE, x:x + TILE])).digest()[:16]
         for y in range(0, height, TILE) for x in range(0, width, TILE)
     )
+
+
+def _valid_label(item):
+    """A checksum alone cannot detect incomplete labels from older builds."""
+    def number(value):
+        return type(value) in (int, float) and isfinite(value)
+
+    return (isinstance(item, dict)
+            and all(isinstance(item[k], str) and item[k].strip()
+                    for k in ('text', 'translated'))
+            and isinstance(item['norm'], str)
+            and isinstance(item['suppressed'], bool)
+            and isinstance(item['style'], dict)
+            and all(number(item[k]) for k in ('x1', 'y1', 'x2', 'y2', 'w', 'h', 'cx', 'cy'))
+            and item['w'] > 0 and item['h'] > 0
+            and isinstance(item['box'], list) and len(item['box']) == 4
+            and all(isinstance(p, list) and len(p) == 2 and all(map(number, p))
+                    for p in item['box']))
 
 
 def _tiles(item, width, height):
@@ -90,10 +108,7 @@ class MenuMemory:
                 return
             entries = []
             for item in labels:
-                if not (isinstance(item['text'], str) and isinstance(item['translated'], str)
-                        and isinstance(item['style'], dict) and len(item['box']) == 4
-                        and all(len(p) == 2 and all(isinstance(v, (int, float)) for v in p)
-                                for p in item['box'])):
+                if not _valid_label(item):
                     return
                 entries.append((item, _tiles(item, shape[1], shape[0])))
             # A later partial hit must re-run OCR rather than combine it with

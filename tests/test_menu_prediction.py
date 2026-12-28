@@ -161,6 +161,29 @@ class MenuTests(unittest.TestCase):
             self.assertEqual(self.scan(self.a, self.rows[:1]), ['ocr', '画面设置'])
             self.assertEqual(net.call_count, 1)
 
+    def test_incomplete_saved_menu_falls_back_to_ocr(self):
+        import json
+        from foxo import translate_cache
+        from foxo.menu_prediction import MenuMemory
+
+        self.scan(self.a, self.rows)
+        label = dict(worker._state.last_anchored_items[0])
+        sig = fingerprint(self.a)
+        for key, value in [('suppressed', None), ('cx', None), ('w', 'bad'),
+                           ('box', [[0, float('nan')]] * 4), ('translated', '')]:
+            with self.subTest(key=key):
+                broken = dict(label)
+                if value is None:
+                    del broken[key]
+                else:
+                    broken[key] = value
+                data = json.dumps([label, broken], default=lambda v: v.tolist()).encode()
+                payload = hashlib.sha256(data).digest() + data
+                with patch.object(translate_cache, 'menu_read', return_value=payload):
+                    memory = MenuMemory('test', b'test')
+                    self.assertIsNone(memory.predict(sig, self.a.shape))
+                    self.assertFalse(memory.pages)
+
     def test_persistent_exact_page_and_clear(self):
         from foxo import translate_cache as db
         with tempfile.TemporaryDirectory() as folder, patch.object(db, '_conn', None), \
