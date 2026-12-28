@@ -23,6 +23,7 @@ from pathlib import Path
 
 from foxo.config import BUNDLE_DIR, DATA_DIR
 from foxo.sealed_glossary import read_glossary
+from foxo.japanese_ui import UI_LABELS
 
 PACKS_DIR = os.path.join(DATA_DIR, 'packs')
 REFERENCES_DIR = os.path.join(DATA_DIR, 'references')
@@ -79,6 +80,18 @@ def _fill_local_numbers(text, templates):
         else:
             matches.add(_RE_PLACEHOLDER.sub(lambda match: values[match[0]], translation))
     return matches.pop() if len(matches) == 1 else None
+
+
+_UI_NUMBERS = _local_numeric_templates(UI_LABELS)
+_UI_SPACE = re.compile(r'(?<=[ぁ-ヿ一-鿿％%：:])[\t 　]+|[\t 　]+(?=[ぁ-ヿ一-鿿％%：:])')
+_UI_LONG_VOWEL = re.compile(r'(?<=[ァ-ヺ])[-‐―](?=[ァ-ヺぁ-ん一-鿿]|$)')
+_UI_WIDTH = str.maketrans('０１２３４５６７８９％：＋－／．，', '0123456789%:+-/.,')
+
+
+def _ui_key(text):
+    # Keep signs and digit boundaries intact. Never merge separate screen rows.
+    key = _UI_SPACE.sub('', text.translate(_UI_WIDTH))
+    return _UI_LONG_VOWEL.sub('ー', key)
 
 
 def _strip_kana_diacritics(text):
@@ -267,20 +280,33 @@ class GamePack:
                     for bg in _char_bigrams(norm_skel):
                         self._fuzzy_ngram_index.setdefault(bg, []).append(cand_idx)
 
+    def _literal(self, key):
+        return (self.local_terms.get(key) or self._terms_exact.get(key)
+                or self._entry_exact.get(key)
+                or _fill_local_numbers(key, self.local_numeric_templates)
+                or _fill_local_numbers(key, self._numeric_terms))
+
+    def literal_translation(self, text):
+        key = text.strip()
+        hit = self._literal(key)
+        if (hit is not None or self.pack_id != 'azur_promilia'
+                or self.meta.get('src_lang', 'ja') != 'ja' or len(key) > 220
+                or '\n' in key or '\r' in key):
+            return hit
+        clean = _ui_key(key)
+        if clean != key:
+            hit = self._literal(clean)
+            if hit is not None:
+                return hit
+        return UI_LABELS.get(clean) or _fill_local_numbers(clean, _UI_NUMBERS)
+
     def match_term(self, text):
         if not text:
             return None
         key = text.strip()
-        if key in self.local_terms:
-            return self.local_terms[key]
-        if key in self._terms_exact:
-            return self._terms_exact[key]
-        if key in self._entry_exact:
-            return self._entry_exact[key]
-        filled = (_fill_local_numbers(key, self.local_numeric_templates)
-                  or _fill_local_numbers(key, self._numeric_terms))
-        if filled is not None:
-            return filled
+        hit = self.literal_translation(key)
+        if hit is not None:
+            return hit
         if key.isascii():
             hit = self._terms_lower.get(key.lower())
             if hit is not None:
@@ -581,10 +607,7 @@ class GamePackManager:
         pack = self.get_active_pack()
         if pack is None:
             return None
-        key = text.strip()
-        return (pack.local_terms.get(key) or pack._terms_exact.get(key) or pack._entry_exact.get(key)
-                or _fill_local_numbers(key, pack.local_numeric_templates)
-                or _fill_local_numbers(key, pack._numeric_terms))
+        return pack.literal_translation(text)
 
     def match_active(self, text, fuzzy_threshold=None):
         pack = self.get_active_pack()
