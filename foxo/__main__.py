@@ -17,6 +17,17 @@ def _set_windows_app_id(app_id='Foxo.OverlayTranslator'):
 
 
 def main():
+    if getattr(sys, 'frozen', False):
+        try:
+            from foxo.integrity import verify_client
+            verify_client(sys.executable, extracted=sys._MEIPASS)
+        except Exception:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                None, '文件签名或运行库校验失败，请重新获取完整发行包。\n'
+                'Signature or runtime verification failed. Reinstall the official package.',
+                'Foxo', 0x10)
+            sys.exit(2)
     _set_windows_app_id()
     from foxo.updates import mark_update_startup
     root = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent

@@ -165,7 +165,7 @@ class UpdateWindow(QDialog):
                             prepare_client_helper(self.app_dir, safe_path(state, 'FoxoUpdater.exe'))
                             dest = safe_path(state, 'next.exe')
                             digest = stage_client(payload, dest)
-                            start_client_update(self.app_dir, dest, digest)
+                            start_client_update(self.app_dir, dest, digest, release.version)
                 self.events.put(('installed', kind))
             except ResourceError as exc:
                 self.events.put(('error', tr(str(exc))))

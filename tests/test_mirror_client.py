@@ -43,7 +43,8 @@ class MirrorClientTests(unittest.TestCase):
                     cmd = 'raise SystemExit(22)' if failure == 'crashed' else 'import time;time.sleep(30)'
                     return real_popen([sys.executable, '-c', cmd])
                 with patch('subprocess.Popen', side_effect=launch), self.assertRaisesRegex(ResourceError, '已恢复'):
-                    restart_replacement(target, backup, file_hash(target), receipt, timeout=0.6)
+                    with patch('foxo.updates._require_signed'):
+                        restart_replacement(target, backup, file_hash(target), receipt, timeout=0.6)
                 self.assertEqual(launches, [b'MZ-broken', b'previous'])
                 self.assertEqual(target.read_bytes(), b'previous')
 
@@ -112,7 +113,7 @@ class MirrorClientTests(unittest.TestCase):
                 self.assertEqual(api.call_args.args[1], 'session-key')
                 staged = root / '.foxo-client-update' / 'next.exe'
                 self.assertEqual(staged.read_bytes(), b'MZ-test')
-                handoff.assert_called_once_with(root, staged, hashlib.sha256(b'MZ-test').hexdigest())
+                handoff.assert_called_once_with(root, staged, hashlib.sha256(b'MZ-test').hexdigest(), 'v99')
                 app.processEvents()
 
     def test_portable_package_preserves_user_data(self):

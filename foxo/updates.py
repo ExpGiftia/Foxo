@@ -178,11 +178,23 @@ def prepare_client_helper(app, helper):
     shutil.copyfile(sys.executable, helper)
 
 
-def start_client_update(app, staged, digest):
+def _require_signed(path, *, expected=None, newer=False):
+    from foxo.integrity import IntegrityError, verify_client
+    try:
+        verify_client(path, expected=expected, newer=newer)
+    except IntegrityError as exc:
+        raise ResourceError('客户端签名或版本校验失败，已停止更新。') from exc
+
+
+def start_client_update(app, staged, digest, expected_version):
     with staged.open('rb') as f:
         if f.read(2) != b'MZ':
             raise ResourceError('客户端更新必须是独立的 Windows Foxo.exe。')
     helper = staged.parent / 'FoxoUpdater.exe'
+    _require_signed(helper)
+    if file_hash(helper) != file_hash(Path(sys.executable)):
+        raise ResourceError('更新助手与当前程序不一致。')
+    _require_signed(staged, expected=expected_version, newer=True)
     try:
         subprocess.Popen([str(helper), '--apply-client-update', str(os.getpid()), digest],
                          env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'}, cwd=app)
@@ -212,6 +224,8 @@ def run_helper(parent_pid, digest):
     from foxo.glossary_update import update_lock
     with update_lock(helper.parent):
         with tempfile.TemporaryDirectory(prefix='startup-', dir=helper.parent, ignore_cleanup_errors=True) as temp:
+            _require_signed(app / 'Foxo.exe')
+            _require_signed(helper.parent / 'next.exe', newer=True)
             target = replace_client(app, helper.parent / 'next.exe', digest)
             restart_replacement(target, helper.parent / 'previous.exe', digest, Path(temp))
 
@@ -266,6 +280,7 @@ def legacy_window_ready(target):
 
 def restart_replacement(target, backup, digest, receipt, timeout=90):
     """Restore the previous binary if Windows rejects the image or startup crashes."""
+    _require_signed(target, newer=True)
     args = [str(target)]
     env = {**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'}
     try:
@@ -300,6 +315,7 @@ def restart_replacement(target, backup, digest, receipt, timeout=90):
             return
     if file_hash(target) != digest:
         raise ResourceError('程序文件已变化，旧版备份保存在 previous.exe。')
+    _require_signed(backup)
     for attempt in range(20):
         try:
             os.replace(backup, target)
@@ -309,6 +325,7 @@ def restart_replacement(target, backup, digest, receipt, timeout=90):
                 raise ResourceError('无法恢复正在使用的 Foxo.exe。关闭程序后可从 previous.exe 恢复。') from None
             time.sleep(0.25)
     try:
+        _require_signed(target)
         subprocess.Popen(args, cwd=target.parent, env=env)
     except OSError:
         raise ResourceError('已恢复原版 Foxo.exe，请手动启动。') from None
