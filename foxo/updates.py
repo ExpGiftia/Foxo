@@ -240,70 +240,30 @@ def mark_update_startup(app, stage):
             pass  # The helper already finished or was closed.
 
 
-def legacy_window_ready(target):
-    """Older builds can report readiness only through their visible Windows GUI."""
-    import ctypes
-    from ctypes import wintypes
-    user = ctypes.WinDLL('user32')
-    kernel = ctypes.WinDLL('kernel32')
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    found = False
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def visit(hwnd, _):
-        nonlocal found
-        hwnd = wintypes.HWND(hwnd)
-        if not user.IsWindowVisible(hwnd):
-            return True
-        title = ctypes.create_unicode_buffer(128)
-        user.GetWindowTextW(hwnd, title, len(title))
-        if title.value not in ('Foxo', 'Foxo · 安装日中词库'):
-            return True
-        pid = wintypes.DWORD()
-        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        handle = kernel.OpenProcess(0x1000, False, pid.value)
-        if handle:
-            handle = wintypes.HANDLE(handle)
-            try:
-                path = ctypes.create_unicode_buffer(32768)
-                size = wintypes.DWORD(len(path))
-                if (kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
-                        and Path(path.value) == target):
-                    found = bool(user.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 250, None))
-            finally:
-                kernel.CloseHandle(handle)
-        return not found
-
-    user.EnumWindows(visit, 0)
-    return found
-
-
 def restart_replacement(target, backup, digest, receipt, timeout=90):
     """Restore the previous binary if Windows rejects the image or startup crashes."""
-    _require_signed(target, newer=True)
+    _require_signed(backup)
     args = [str(target)]
     env = {**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'}
+    env.pop('FOXO_UPDATE_STARTUP', None)
     try:
+        _require_signed(target, newer=True)
         child = subprocess.Popen(args, cwd=target.parent, env={**env, 'FOXO_UPDATE_STARTUP': receipt.name})
-    except OSError:
+    except (OSError, ResourceError):
         child = None
     if child is not None:
         deadline = time.monotonic() + timeout
-        next_window_check = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            if (receipt / 'ready').is_file():
-                return
-            if child.poll() is not None:
-                break
-            if time.monotonic() >= next_window_check and not (receipt / 'starting').is_file():
-                if legacy_window_ready(target):
+        ready_since = None
+        while child.poll() is None and time.monotonic() < deadline:
+            # A process or a visible window alone does not prove that the Qt
+            # event loop started. Both markers belong to this update attempt.
+            if (receipt / 'starting').is_file() and (receipt / 'ready').is_file():
+                if ready_since is None:
+                    ready_since = time.monotonic()
+                elif time.monotonic() - ready_since >= 1 and child.poll() is None:
                     return
-                next_window_check = time.monotonic() + 2
-            time.sleep(0.2)
+            time.sleep(0.1)
         if child.poll() is None:
-            if (receipt / 'ready').is_file() or (
-                    not (receipt / 'starting').is_file() and legacy_window_ready(target)):
-                return
             killer = Path(os.environ['SystemRoot']) / 'System32' / 'taskkill.exe'
             try:
                 subprocess.run([str(killer), '/PID', str(child.pid), '/T', '/F'], timeout=10,
@@ -311,8 +271,6 @@ def restart_replacement(target, backup, digest, receipt, timeout=90):
                 child.wait(timeout=10)
             except (OSError, subprocess.TimeoutExpired):
                 raise ResourceError('新版启动超时，无法确认它已退出。请关闭 Foxo 后从 previous.exe 恢复。') from None
-        elif child.returncode == 0 and not (receipt / 'starting').is_file():
-            return
     if file_hash(target) != digest:
         raise ResourceError('程序文件已变化，旧版备份保存在 previous.exe。')
     _require_signed(backup)

@@ -21,7 +21,7 @@ from foxo.updates import check, file_hash, restart_replacement, stage_client
 
 class MirrorClientTests(unittest.TestCase):
     def test_failed_start_restores_previous_executable(self):
-        for failure in ('rejected', 'crashed', 'hung', 'before_entry'):
+        for failure in ('rejected', 'crashed', 'hung', 'before_entry', 'early_zero', 'ready_crash'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 target, backup, receipt = root / 'Foxo.exe', root / 'previous.exe', root / 'startup-12345678'
@@ -38,6 +38,12 @@ class MirrorClientTests(unittest.TestCase):
                         return
                     if failure == 'rejected':
                         raise OSError('fixture: invalid executable')
+                    if failure == 'early_zero':
+                        return real_popen([sys.executable, '-c', 'raise SystemExit(0)'])
+                    if failure == 'ready_crash':
+                        (receipt / 'ready').touch()
+                        (receipt / 'starting').touch()
+                        return real_popen([sys.executable, '-c', 'raise SystemExit(27)'])
                     if failure != 'before_entry':
                         (receipt / 'starting').touch()
                     cmd = 'raise SystemExit(22)' if failure == 'crashed' else 'import time;time.sleep(30)'

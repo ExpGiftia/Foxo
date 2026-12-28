@@ -73,7 +73,7 @@ def main():
         mirror = config.get('glossary_mirror')
         setup = GlossarySetup(data, config.get('glossary_resource_url', ''),
                               mirror if isinstance(mirror, dict) else {})
-        QTimer.singleShot(0, lambda: mark_update_startup(root, 'ready'))
+        QTimer.singleShot(3000, lambda: mark_update_startup(root, 'ready'))
         if not setup.exec():
             return
         game_dict.update(load_game_dict())
@@ -82,7 +82,7 @@ def main():
     from foxo.ui.theme import apply_theme_to_widget_tree
     apply_theme_to_widget_tree(window)
     window.show()
-    QTimer.singleShot(0, lambda: mark_update_startup(root, 'ready'))
+    QTimer.singleShot(3000, lambda: mark_update_startup(root, 'ready'))
     window.check_updates_on_start()
     if getattr(sys, 'frozen', False):
         def cleanup_helper():
