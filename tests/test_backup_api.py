@@ -62,7 +62,7 @@ class TestBackupAPI(unittest.TestCase):
         self.enter(patch.object(worker, '_HAS_DXGI', False))
         self.enter(patch.object(w, '_safe_capture_region', return_value=frame))
         self.enter(patch.object(worker, '_run_ocr_on_image', return_value=(lines, 1.0)))
-        self.enter(patch.object(worker, 'lookup_glossary_exact', side_effect=lambda s: {'画面切替': '切换画面'}.get(s)))
+        self.enter(patch.object(worker, 'lookup_glossary_exact', side_effect=lambda s, dest=None: {'画面切替': '切换画面'}.get(s)))
         self.enter(patch.object(worker, '_cache_get_batch',
                                 side_effect=lambda texts, *_: ([cache.get(t) for t in texts], None)))
         self.enter(patch.object(worker, '_cache_put_batch', side_effect=store))

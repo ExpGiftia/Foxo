@@ -24,6 +24,7 @@ from pathlib import Path
 from foxo.config import BUNDLE_DIR, DATA_DIR
 from foxo.sealed_glossary import read_glossary
 from foxo.japanese_ui import UI_LABELS
+from foxo.english_ui import ENGLISH_TERMS
 
 PACKS_DIR = os.path.join(DATA_DIR, 'packs')
 REFERENCES_DIR = os.path.join(DATA_DIR, 'references')
@@ -289,7 +290,7 @@ class GamePack:
     def literal_translation(self, text):
         key = text.strip()
         hit = self._literal(key)
-        if (hit is not None or self.pack_id != 'azur_promilia'
+        if (hit is not None or self.pack_id not in ('azur_promilia', 'ja_en')
                 or self.meta.get('src_lang', 'ja') != 'ja' or len(key) > 220
                 or '\n' in key or '\r' in key):
             return hit
@@ -298,6 +299,8 @@ class GamePack:
             hit = self._literal(clean)
             if hit is not None:
                 return hit
+        if self.pack_id == 'ja_en':
+            return None
         return UI_LABELS.get(clean) or _fill_local_numbers(clean, _UI_NUMBERS)
 
     def match_term(self, text):
@@ -533,8 +536,18 @@ class GamePack:
         if not self.file_path:
             os.makedirs(PACKS_DIR, exist_ok=True)
             self.file_path = os.path.join(PACKS_DIR, f'{self.pack_id}.json')
-        with open(self.file_path, 'w', encoding='utf-8') as f:
-            json.dump(self.raw_data, f, ensure_ascii=False, indent=2)
+        import tempfile
+        target = Path(self.file_path)
+        tmp = tempfile.NamedTemporaryFile('w', dir=target.parent, encoding='utf-8', delete=False)
+        temp_path = Path(tmp.name)
+        try:
+            with tmp as f:
+                json.dump(self.raw_data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, target)
+        finally:
+            temp_path.unlink(missing_ok=True)
 
 
 class GamePackManager:
@@ -548,6 +561,10 @@ class GamePackManager:
             self.references_dir = os.path.join(os.path.dirname(self.packs_dir), 'references')
         else:
             self.references_dir = REFERENCES_DIR
+        self._english = GamePack('ja_en', {
+            'meta': {'src_lang': 'ja', 'dest_lang': 'en', 'name': 'Japanese → English'},
+            'terms': ENGLISH_TERMS,
+        })
         self._packs = {}
         self._references_cache = {}
         self.reload()
@@ -598,8 +615,10 @@ class GamePackManager:
             return None
         return self._packs.get(pack_id)
 
-    def get_active_pack(self):
+    def get_active_pack(self, dest=None):
         from foxo.config import config
+        if (dest or config.get('dest_lang')) == 'en':
+            return self._english
         pack_id = config.get('active_game_pack', 'azur_promilia')
         return self.get_pack(pack_id)
 
@@ -609,8 +628,8 @@ class GamePackManager:
             return None
         return pack.literal_translation(text)
 
-    def match_active(self, text, fuzzy_threshold=None):
-        pack = self.get_active_pack()
+    def match_active(self, text, fuzzy_threshold=None, dest=None):
+        pack = self.get_active_pack(dest)
         if pack is None:
             return None
         if fuzzy_threshold is None:
@@ -618,8 +637,8 @@ class GamePackManager:
             fuzzy_threshold = float(config.get('pack_fuzzy_threshold', 86)) / 100.0
         return pack.match(text, fuzzy_threshold=fuzzy_threshold)
 
-    def get_active_terms(self):
-        pack = self.get_active_pack()
+    def get_active_terms(self, dest=None):
+        pack = self.get_active_pack(dest)
         return pack.terms if pack is not None else {}
 
     def has_references(self, pack_id):

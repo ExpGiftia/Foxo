@@ -1,4 +1,4 @@
-"""Foxo 入口：python -m foxo（专注日语 → 简体中文游戏原地翻译，启动直达主界面）"""
+"""Foxo 入口：python -m foxo（日文游戏屏幕翻译，支持简体中文和英语，启动直达主界面）"""
 
 import sys
 from pathlib import Path

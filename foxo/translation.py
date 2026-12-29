@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from urllib.parse import urlsplit
 
+from foxo.local_ai import VisibleText, chat_model, is_loopback_ai, visible_text
 from foxo.config import LOOPBACK_HOSTS, ai_endpoint_error, api_origin, config, game_dict
 
 # ============================================================
@@ -113,7 +114,7 @@ LANG_NAME_MAP = {
 # ============================================================
 
 
-def lookup_glossary_exact(text, glossary=None):
+def lookup_glossary_exact(text, glossary=None, dest=None):
     """查询游戏词库包（专有名词 + 技能/装备数值模板与模糊直替）及通用术语词典
 
     命中即 0ms 返回官方译文，0 API 消耗。
@@ -125,13 +126,15 @@ def lookup_glossary_exact(text, glossary=None):
     if glossary is None:
         try:
             from foxo.game_pack import pack_manager
-            pack_hit = pack_manager.match_active(text)
+            pack_hit = pack_manager.match_active(text, dest=dest)
             if pack_hit is not None:
                 return pack_hit
         except Exception:
             pass
 
     # 2. 再查通用游戏术语词典
+    if glossary is None and (dest or config.get('dest_lang')) == 'en':
+        return None
     g = game_dict if glossary is None else glossary
     if not g:
         return None
@@ -146,19 +149,19 @@ def lookup_glossary_exact(text, glossary=None):
     return None
 
 
-def _get_merged_glossary(glossary=None, max_items=200):
+def _get_merged_glossary(glossary=None, max_items=200, dest=None):
     """合并当前激活游戏包的专有名词（高优先级）+ 通用词典，返回排序后的条目列表"""
     if glossary is not None:
         return sorted(glossary.items(), key=lambda kv: kv[0])[:max_items]
     active_terms = {}
     try:
         from foxo.game_pack import pack_manager
-        active_terms = dict(pack_manager.get_active_terms())
+        active_terms = dict(pack_manager.get_active_terms(dest))
     except Exception:
         pass
     # 按词库包声明顺序优先保留靠前的核心词条，再用通用词典补齐，最后按字典序固定排序以命中 Prompt Cache
     selected = dict(list(active_terms.items())[:max_items])
-    if len(selected) < max_items:
+    if len(selected) < max_items and (dest or config.get('dest_lang')) != 'en':
         for k, v in sorted(game_dict.items(), key=lambda kv: kv[0]):
             if k not in selected:
                 selected[k] = v
@@ -193,7 +196,7 @@ def build_ai_system_prompt(src='ja', dest='zh-CN', is_batch=False, glossary=None
         lines.append('4. Output ONLY the translated text without quotes, notes, or explanations.')
 
     use_glossary = config.get('ai_use_glossary', True)
-    items = _get_merged_glossary(glossary, max_items=200) if use_glossary else []
+    items = _get_merged_glossary(glossary, max_items=200, dest=dest) if use_glossary else []
     if items:
         glossary_lines = [f'- {k} => {v}' for k, v in items if k and v]
         if glossary_lines:
@@ -491,7 +494,7 @@ def fetch_ai_models(base_url, api_key='', timeout=10):
 
     if resp.status_code in (401, 403):
         return [], '认证失败，请检查 API Key 是否正确'
-    if resp.status_code >= 400:
+    if not 200 <= resp.status_code < 300:
         return [], f'HTTP {resp.status_code}'
 
     try:
@@ -526,6 +529,8 @@ def fetch_ai_models(base_url, api_key='', timeout=10):
             seen.add(mid)
             models.append(mid)
 
+    if is_loopback_ai(base_url):
+        models = [mid for mid in models if chat_model(mid)]
     models.sort(key=str.lower)
     if not models:
         return [], '接口未返回可用模型'
@@ -540,7 +545,7 @@ def translate_ai(text, src='ja', dest='zh-CN', api_key='', base_url='', model=''
     if ai_endpoint_error(url_norm, api_key):
         return None
 
-    exact = lookup_glossary_exact(text)
+    exact = lookup_glossary_exact(text, dest=dest)
     if exact is not None:
         return exact
 
@@ -566,7 +571,7 @@ def translate_ai(text, src='ja', dest='zh-CN', api_key='', base_url='', model=''
         resp = _session.post(endpoint, json=payload, headers=headers, allow_redirects=False, timeout=15)
         result = resp.json()
         if 'choices' in result and result['choices']:
-            return result['choices'][0]['message']['content'].strip()
+            return visible_text(result['choices'][0]['message']['content']) or None
         elif 'error' in result:
             print('[translate_ai] 服务返回错误')
     except Exception as e:
@@ -780,6 +785,7 @@ class _IncrementalJsonPairExtractor:
 def _parse_sse_stream(resp, t0, on_pair=None, cancel_event=None,
                       on_first_token=None, on_delta=None, stream_stats=None):
     """按 UTF-8 解析 OpenAI 兼容 SSE 流式响应，返回 (content, ttft_ms, api_error)"""
+    visible = VisibleText()
     content_parts = []
     reasoning_parts = []
     chunk_count = 0
@@ -832,7 +838,9 @@ def _parse_sse_stream(resp, t0, on_pair=None, cancel_event=None,
             reasoning_parts.append(str(d_reason))
             chunk_count += 1
         if d_text:
-            text_chunk = str(d_text)
+            text_chunk = visible.feed(str(d_text))
+            if not text_chunk:
+                continue
             content_parts.append(text_chunk)
             chunk_count += 1
             if on_delta is not None:
@@ -849,6 +857,7 @@ def _parse_sse_stream(resp, t0, on_pair=None, cancel_event=None,
                         break
         if cancel_event is not None and cancel_event.is_set():
             break
+    content_parts.append(visible.finish())
     if isinstance(stream_stats, dict):
         stream_stats['usage_completion_tokens'] = usage_completion_tokens
         stream_stats['chunk_count'] = chunk_count
@@ -1040,7 +1049,7 @@ def translate_ai_chunk(batch, sys_prompt, src='ja', dest='zh-CN', api_key='', ba
         total_ms = int(round((time.perf_counter() - t0) * 1000))
         ttft_ms = total_ms
         if 'choices' in data and data['choices']:
-            content = (data['choices'][0]['message'].get('content') or '').strip()
+            content = visible_text(data['choices'][0]['message'].get('content'))
             parsed = _parse_batch_response(content, len(batch))
             out = {}
             for j, (orig_idx, _) in enumerate(batch):
@@ -1100,13 +1109,14 @@ def translate_ai_batch(texts, src='ja', dest='zh-CN', api_key='', base_url='', m
     batches = split_ai_batches(texts, max_items=12, max_chars=1600)
     result = list(texts)
 
-    if len(batches) == 1:
-        chunk_map, _ = translate_ai_chunk(
-            batches[0], sys_prompt, src=src, dest=dest,
-            api_key=api_key, base_url=base_url, model=model,
-        )
-        for orig_idx, val in chunk_map.items():
-            result[orig_idx] = val
+    if len(batches) == 1 or is_loopback_ai(base_url):
+        for batch in batches:
+            chunk_map, _ = translate_ai_chunk(
+                batch, sys_prompt, src=src, dest=dest,
+                api_key=api_key, base_url=base_url, model=model,
+            )
+            for orig_idx, val in chunk_map.items():
+                result[orig_idx] = val
         return result
 
     futs = [
@@ -1273,7 +1283,7 @@ def translate_one(text, src='ja', dest='zh-CN', provider=None):
     if not text or not text.strip():
         return text
 
-    exact = lookup_glossary_exact(text)
+    exact = lookup_glossary_exact(text, dest=dest)
     if exact is not None:
         return exact
 

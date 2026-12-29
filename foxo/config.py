@@ -47,7 +47,8 @@ AI_PRESETS = [
     ('百炼 Qwen-MT', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-mt-flash'),
     ('DeepSeek Flash', 'https://api.deepseek.com/v1', 'deepseek-flash'),
     ('豆包', 'https://ark.cn-beijing.volces.com/api/v3', 'doubao-1-5-lite-32k'),
-    ('本地 Ollama', 'http://localhost:11434/v1', 'qwen2.5:7b'),
+    ('本地 LM Studio', 'http://127.0.0.1:1234/v1', ''),
+    ('本地 Ollama', 'http://localhost:11434/v1', ''),
     ('OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'),
     ('OpenRouter', 'https://openrouter.ai/api/v1', 'openai/gpt-4o-mini'),
     ('OpenCode Zen', 'https://opencode.ai/zen/v1', 'big-pickle'),
@@ -257,7 +258,8 @@ def load_config():
                 if merged.get('language') not in ('zh', 'zh-TW', 'en'):
                     merged['language'] = 'zh'
                 merged['src_lang'] = 'ja'
-                merged['dest_lang'] = 'zh-CN'
+                if merged.get('dest_lang') not in ('en', 'zh-CN'):
+                    merged['dest_lang'] = 'zh-CN'
                 if merged.get('settings_mode') not in ('simple', 'pro'):
                     merged['settings_mode'] = 'simple'
                 if merged.get('animation_level') not in ('performance', 'balanced', 'comfort'):

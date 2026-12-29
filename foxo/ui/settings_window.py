@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from foxo import __version__
+from foxo.local_ai import is_loopback_ai
 from foxo.config import (
     config, save_config, DEFAULT_CONFIG, AI_PRESETS, PROJECT_ROOT,
     AUTHOR_NAME, api_origin, backup_api_error,
@@ -636,7 +637,8 @@ class _ModelFetchThread(QThread):
         self._api_key = api_key
 
     def run(self):
-        models, err = fetch_ai_models(self._base_url, self._api_key)
+        models, err = fetch_ai_models(self._base_url, self._api_key,
+                                      timeout=3 if is_loopback_ai(self._base_url) else 10)
         self.fetched.emit(models, err)
 
 
@@ -674,6 +676,8 @@ class _OcrModelDownloadThread(QThread):
 
 
 class SettingsPanel(QFrame):
+    target_changed = Signal(str)
+    translation_running = False
     update_requested = Signal()
 
     def __init__(self, parent=None, on_back=None, logo_icon=None):
@@ -1105,6 +1109,13 @@ class SettingsPanel(QFrame):
         if self.current_provider not in ('ai', 'mymemory'):
             self.current_provider = 'ai'
 
+        target = self._target_combo = NoWheelComboBox()
+        target.addItem(tr('日语 → 简体中文'), 'zh-CN')
+        target.addItem(tr('日语 → 英语'), 'en')
+        target.setCurrentIndex(1 if config.get('dest_lang') == 'en' else 0)
+        target.setEnabled(not self.translation_running)
+        c.addWidget(target)
+
         # macOS 风格 60fps 滑动胶囊分段切换器
         self._provider_btns = {}
         self._seg_control = AnimatedSegmentedControl(
@@ -1129,7 +1140,7 @@ class SettingsPanel(QFrame):
         self.api_layout.setSpacing(10)
         c.addWidget(self.api_container)
 
-        # 底部操作行：编辑词库 + 测试日译中
+        # 底部操作行：编辑词库 + 测试翻译
         t_row = QHBoxLayout()
         t_row.setSpacing(10)
         dict_btn = AnimatedSecondaryButton(tr('编辑词库 / 技能直替'), variant='outline', radius=10)
@@ -1137,11 +1148,28 @@ class SettingsPanel(QFrame):
         dict_btn.setFixedHeight(40)
         dict_btn.clicked.connect(self._open_game_dict)
 
-        t_btn = AnimatedPrimaryButton(tr('测试日译中效果'), variant='primary', radius=10)
+        t_btn = AnimatedPrimaryButton(tr('测试翻译效果'), variant='primary', radius=10)
         t_btn.setFont(ui_font(10.0, QFont.Bold))
         t_btn.setFixedHeight(40)
         t_btn.clicked.connect(self._test_translation)
 
+        en_hint = QLabel(tr('英文词库已启用'))
+        en_hint.setWordWrap(True)
+        en_hint.setVisible(target.currentData() == 'en')
+        dict_btn.setVisible(target.currentData() != 'en')
+
+        def change_target():
+            dest = target.currentData()
+            config['dest_lang'] = dest
+            save_config(config)
+            reset_dedup_state()
+            en_hint.setVisible(dest == 'en')
+            dict_btn.setVisible(dest != 'en')
+            self._rebuild_api_form(self.current_provider)
+            self.target_changed.emit(target.currentText())
+
+        target.currentIndexChanged.connect(change_target)
+        t_row.addWidget(en_hint)
         t_row.addWidget(dict_btn)
         t_row.addStretch()
         t_row.addWidget(t_btn)
@@ -1225,7 +1253,7 @@ class SettingsPanel(QFrame):
             if self._seg_control.current_key() != key:
                 self._seg_control.set_current(key, animate=True)
         desc_map = {
-            'ai': '支持阿里云百炼 / DeepSeek / 豆包 / OpenAI / OpenRouter / OpenCode / Gemini / Grok / 本地 Ollama，结合词库精准翻译日语游戏。',
+            'ai': '支持阿里云百炼 / DeepSeek / 豆包 / OpenAI / OpenRouter / OpenCode / Gemini / Grok / LM Studio / 本地 Ollama，结合词库精准翻译日语游戏。',
             'mymemory': '无需 API Key 即开即用；选填邮箱可将每日免费额度从 5,000 字符提升至 50,000 字符。',
         }
         if hasattr(self, 'provider_name_label'):
@@ -1508,7 +1536,7 @@ class SettingsPanel(QFrame):
                 it_name = QTableWidgetItem(tr(name))
                 it_name.setToolTip(tip_text)
 
-                it_model = QTableWidgetItem(model)
+                it_model = QTableWidgetItem(model or tr('自动检测模型'))
                 it_model.setForeground(QBrush(QColor('#44403C')))
                 it_model.setToolTip(tip_text)
 
@@ -1617,7 +1645,7 @@ class SettingsPanel(QFrame):
                 matched_idx = -1
                 matched_name = ''
                 for idx_p, (p_name, p_url, p_model) in enumerate(AI_PRESETS):
-                    if cur_u == p_url and cur_m == p_model:
+                    if cur_u == p_url and (cur_m == p_model or not p_model):
                         matched_idx = idx_p
                         matched_name = p_name
                         break
@@ -1673,6 +1701,8 @@ class SettingsPanel(QFrame):
                 if row < 0 or row >= len(AI_PRESETS):
                     return
                 _name, u, m = AI_PRESETS[row]
+                if is_loopback_ai(u) and ea.text().strip() == u:
+                    m = em.currentText().strip()
                 ea.setText(u)
                 em.blockSignals(True)
                 em.clear()
@@ -1686,6 +1716,9 @@ class SettingsPanel(QFrame):
                 model_status_lbl.hide()
                 _sync_preset_state()
                 _set_presets_expanded(False, animate=True)
+
+                if is_loopback_ai(u):
+                    _on_fetch_models()
 
             def _invalidate_model_list():
                 self._model_fetch_token += 1
@@ -1821,6 +1854,9 @@ class SettingsPanel(QFrame):
                     tip=tr('1=单条全并发最快，2=推荐兼顾速度与 Prompt Cache 成本'),
                 )
 
+            # Only Chinese packs are editable. English has a separate built-in index.
+            if config.get('dest_lang') == 'en':
+                return
             # 游戏专属词库包选择
             pack_row = QHBoxLayout()
             pack_row.setSpacing(10)
@@ -3217,7 +3253,7 @@ class SettingsWindow(QWidget):
         app_name.setStyleSheet('color: #0F172A; letter-spacing: 0.5px;')
         title_col.addWidget(app_name)
 
-        tagline = QLabel(tr('日语 → 简体中文'))
+        tagline = QLabel(tr('日语 → 英语' if config.get('dest_lang') == 'en' else '日语 → 简体中文'))
         tagline.setFont(ui_font(10.0, QFont.Medium))
         tagline.setStyleSheet('color: #78716C;')
         title_col.addWidget(tagline)
@@ -3374,6 +3410,7 @@ class SettingsWindow(QWidget):
 
         # ========== 设置面板（叠加层，严丝合缝贴合容器内框保留外投影） ==========
         self.settings_panel = SettingsPanel(container, on_back=self._hide_settings, logo_icon=self.logo_icon_tight)
+        self.settings_panel.target_changed.connect(tagline.setText)
         self.settings_panel.update_requested.connect(self._open_updates)
         self.settings_panel.setGeometry(self._panel_rect_for_size(self.width(), self.height()))
         self.settings_panel.hide()
@@ -3870,7 +3907,6 @@ class SettingsWindow(QWidget):
 
     def toggle_translation(self):
         config['src_lang'] = 'ja'
-        config['dest_lang'] = 'zh-CN'
         config['translation_source'] = self.settings_panel.current_provider
         save_config(config)
 
@@ -3901,6 +3937,9 @@ class SettingsWindow(QWidget):
             ai_cfg = config.get('ai') or {}
             warmup_ai_connection(ai_cfg.get('base_url', ''), ai_cfg.get('api_key', ''))
         self.running = True
+        self.settings_panel.translation_running = True
+        if self.settings_panel._current_tab == 'provider':
+            self.settings_panel._target_combo.setEnabled(False)
         self.btn_toggle.setText(tr('停止翻译'))
         self.btn_toggle.set_variant('danger', animate=True)
         self.status_dot.set_state(True, '#10B981')
@@ -3961,6 +4000,9 @@ class SettingsWindow(QWidget):
             from foxo.wgc_capture import release_wgc_capture
             release_wgc_capture()
         self.running = False
+        self.settings_panel.translation_running = False
+        if self.settings_panel._current_tab == 'provider':
+            self.settings_panel._target_combo.setEnabled(True)
         self.btn_toggle.setText(tr('开始翻译'))
         self.btn_toggle.set_variant('primary', animate=True)
         self.status_dot.set_state(False)
@@ -3990,7 +4032,7 @@ class SettingsWindow(QWidget):
         self._recheck_pending = False
         provider = self.settings_panel.current_provider
         worker = TranslationWorker(
-            'ja', 'zh-CN', mode=self.mode,
+            'ja', config.get('dest_lang', 'zh-CN'), mode=self.mode,
             target_hwnd=self.target_hwnd, target_pid=self.target_pid, cloud_ocr_key=cloud_ocr_key,
             region=self.region, provider=provider,
             force_refresh=force_refresh,

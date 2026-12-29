@@ -284,7 +284,7 @@ def build_reverse_glossary(pack=None, global_dict=None) -> dict:
     """构建中文 -> 日文反向词库，优先级：游戏包 terms > 游戏包短名称 entries > 通用词典"""
     if pack is None:
         try:
-            pack = pack_manager.get_active_pack()
+            pack = pack_manager.get_active_pack('zh-CN')
         except Exception:
             pack = None
     g_dict = game_dict if global_dict is None else global_dict
@@ -702,7 +702,8 @@ def translate_clipboard_text(
             return None, '', False, tr('AI 返回为空')
         choice0 = choices[0] or {}
         msg = choice0.get('message') or {}
-        content = (msg.get('content') or '').strip()
+        from foxo.local_ai import visible_text
+        content = visible_text(msg.get('content'))
         finish_reason = str(choice0.get('finish_reason') or '')
         has_reasoning = bool((msg.get('reasoning_content') or '').strip())
         return content, finish_reason, has_reasoning, ''

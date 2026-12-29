@@ -1,4 +1,4 @@
-"""日译中接口测速面板。"""
+"""翻译接口测速面板。"""
 
 import threading
 import time
@@ -18,12 +18,13 @@ from foxo.ui.widgets import (
 )
 
 
-def _measure(provider, text, ai, first_token, cancel):
+def _measure(provider, text, ai, first_token, cancel, dest=None):
+    dest = dest or config.get('dest_lang', 'zh-CN')
     start = time.perf_counter()
     metrics = {}
     if provider == 'ai':
         entries, error = translate_ai_chunk(
-            [(0, text)], build_ai_system_prompt('ja', 'zh-CN', is_batch=True), 'ja', 'zh-CN',
+            [(0, text)], build_ai_system_prompt('ja', dest, is_batch=True), 'ja', dest,
             api_key=ai.get('api_key', ''), base_url=ai.get('base_url', ''), model=ai.get('model', ''),
             metrics_out=metrics, include_usage=True, on_first_token=first_token.put, cancel_event=cancel,
         )
@@ -31,7 +32,7 @@ def _measure(provider, text, ai, first_token, cancel):
             raise RuntimeError(error)
         translated = entries.get(0)
     else:
-        translated = translate_mymemory(text, 'ja', 'zh-CN')
+        translated = translate_mymemory(text, 'ja', dest)
     if not translated:
         raise RuntimeError(tr('接口未返回译文'))
     metrics.setdefault('total_ms', round((time.perf_counter() - start) * 1000))
@@ -205,7 +206,7 @@ class TranslationTestDialog(QDialog):
         sep.setStyleSheet('background-color: #EFECE7; border: none;')
         p_lay.addWidget(sep)
 
-        dst_hdr = QLabel(tr('译文 (简体中文)'))
+        dst_hdr = QLabel(tr('译文 (英语)' if config.get('dest_lang') == 'en' else '译文 (简体中文)'))
         dst_hdr.setFont(ui_font(9.0, QFont.Bold))
         dst_hdr.setStyleSheet('color: #78716C; background: transparent; border: none;')
         p_lay.addWidget(dst_hdr)
@@ -260,7 +261,7 @@ class TranslationTestDialog(QDialog):
         self.close_btn.setText(tr('取消'))
         self.retest_btn.setEnabled(False)
         self._future = get_translate_pool().submit(
-            _measure, self._provider, self._text, dict(config.get('ai') or {}), self._first_token, self._cancel,
+            _measure, self._provider, self._text, dict(config.get('ai') or {}), self._first_token, self._cancel, dest=config.get('dest_lang', 'zh-CN'),
         )
         self._elapsed_timer.start()
 

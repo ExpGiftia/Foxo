@@ -32,9 +32,9 @@ class MenuTests(unittest.TestCase):
                                      enable_incremental_ocr=True, temporal_confirm_frames=1,
                                      active_game_pack='none', use_directml=False))
         stack.enter_context(patch.object(worker, '_HAS_DXGI', False))
-        stack.enter_context(patch.object(worker, 'lookup_glossary_exact', side_effect={
+        stack.enter_context(patch.object(worker, 'lookup_glossary_exact', side_effect=lambda text, dest=None: {
             '画面設定': '画面设置', '残り12回': '剩余12次', '残り13回': '剩余13次',
-            'ゲームに戻る': '返回游戏'}.__getitem__))
+            'ゲームに戻る': '返回游戏'}[text]))
         self.events = []
         self.a = np.zeros((385, 641, 3), np.uint8)
         self.a[30:46, 48:112] = 230
@@ -96,8 +96,8 @@ class MenuTests(unittest.TestCase):
         self.assertIn('ocr', self.scan(popup, [(rect(210, 162), 'ゲームに戻る', .99)]))
 
     def test_single_character_menu_change_is_not_ocr_jitter(self):
-        with patch.object(worker, 'lookup_glossary_exact', side_effect={
-                '機能を有効にする': '启用功能', '機能を無効にする': '禁用功能'}.__getitem__):
+        with patch.object(worker, 'lookup_glossary_exact', side_effect=lambda text, dest=None: {
+                '機能を有効にする': '启用功能', '機能を無効にする': '禁用功能'}[text]):
             self.scan(self.a, [(rect(25, 22), '機能を有効にする', .99)])
             page = self.a.copy()
             page[35:40, 76:80] = 0
@@ -116,7 +116,7 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.scan(self.a), ['画面设置', '剩余12次'])
 
     def test_retry_only_failed_text_and_keep_completed_label(self):
-        with patch.object(worker, 'lookup_glossary_exact', side_effect=lambda t: (
+        with patch.object(worker, 'lookup_glossary_exact', side_effect=lambda t, dest=None: (
                 '画面设置' if t == '画面設定' else None)), \
                 patch.object(worker, 'translate_one', side_effect=[None, None, '剩余12次']) as net:
             self.assertEqual(self.scan(self.a, self.rows), ['ocr', '画面设置'])

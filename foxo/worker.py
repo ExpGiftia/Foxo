@@ -22,6 +22,7 @@ from foxo.capture import (
 )
 from foxo.color_sampler import sample_box_style
 from foxo.game_pack import pack_manager
+from foxo.local_ai import is_loopback_ai
 from foxo.config import ai_endpoint_error, backup_api_error, config
 from foxo.state import TranslationState
 from foxo.menu_prediction import MenuMemory, fingerprint
@@ -745,7 +746,7 @@ def _should_translate(text, src_lang, dest_lang):
     # 日文/中文/韩文单字在游戏 UI 中有时也是独立标签，默认仍要求 >= 2 字符减少误识，
     # 但命中术语词典时允许单字直接翻译
     if total < 2:
-        return lookup_glossary_exact(stripped) is not None
+        return lookup_glossary_exact(stripped, dest=dest_lang) is not None
 
     if src_lang == 'auto':
         # 自动模式：包含假名/韩文/英文则翻译；纯汉字时仅当目标非中文才翻译
@@ -757,10 +758,10 @@ def _should_translate(text, src_lang, dest_lang):
         return True
 
     # 特判：日文 → 中文（仅翻日文，跳过纯英文/版权脚标、OCR 噪点数字与简体中文）
-    if src_lang == 'ja' and dest_lang == 'zh-CN':
+    if src_lang == 'ja' and dest_lang in ('zh-CN', 'en'):
         if _is_copyright_or_english_footer(stripped):
             return False
-        if lookup_glossary_exact(stripped) is not None:
+        if lookup_glossary_exact(stripped, dest=dest_lang) is not None:
             return True
         if _is_ocr_noise_garbage(stripped):
             return False
@@ -772,7 +773,7 @@ def _should_translate(text, src_lang, dest_lang):
             return False
         if kana_count == 0 and en_count >= 4 and en_count >= kanji_count * 2:
             return False
-        if kana_count == 0 and _is_simplified_chinese_text(stripped):
+        if dest_lang == 'zh-CN' and kana_count == 0 and _is_simplified_chinese_text(stripped):
             return False
         return True
 
@@ -1964,7 +1965,7 @@ class TranslationWorker(QThread):
             # 5.0 术语词典精确命中（0ms，0 费用）
             for i, t in enumerate(texts_only):
                 if resolved[i] is None:
-                    exact = lookup_glossary_exact(t)
+                    exact = lookup_glossary_exact(t, dest=self.dest_lang)
                     if exact is None and config.get('clipboard_enabled'):
                         from foxo.clipboard_translate import lookup_clipboard_echo
                         exact = lookup_clipboard_echo(t, self.src_lang, self.dest_lang)
@@ -2075,7 +2076,7 @@ class TranslationWorker(QThread):
                     return
 
                 from foxo.translation import (
-                    build_ai_system_prompt, plan_ai_chunks, translate_ai_chunk,
+                    build_ai_system_prompt, plan_ai_chunks, split_ai_batches, translate_ai_chunk,
                 )
                 provider_name = '备用 API' if use_backup else 'AI'
                 self.finished_status.emit(f'{provider_name} 翻译中 ({len(unique_missed_texts)} 段)...')
@@ -2085,12 +2086,16 @@ class TranslationWorker(QThread):
                 turbo_mode = bool(config.get('ai_turbo_concurrency', True))
                 turbo_chunk_size = max(1, min(6, int(config.get('ai_turbo_chunk_size', 2))))
                 max_concurrency = max(2, min(32, int(config.get('ai_max_concurrency', 16))))
-                chunks = plan_ai_chunks(
-                    unique_missed_texts,
-                    turbo_mode=turbo_mode,
-                    max_items=batch_limit,
-                    turbo_chunk_size=turbo_chunk_size,
-                )
+                if is_loopback_ai(base_url):
+                    max_concurrency = 1
+                    chunks = split_ai_batches(unique_missed_texts, max_items=batch_limit)
+                else:
+                    chunks = plan_ai_chunks(
+                        unique_missed_texts,
+                        turbo_mode=turbo_mode,
+                        max_items=batch_limit,
+                        turbo_chunk_size=turbo_chunk_size,
+                    )
 
                 stream_queue = queue.Queue()
                 emitted_orig_indices = set()
