@@ -32,6 +32,8 @@ To update a complete portable installation, quit Foxo and replace [Foxo.exe](htt
 
 The built-in [English glossary](foxo/english_ui.py) covers menus, skills and labels with changing numbers. Names are community translations. Chinese output uses its own game pack and user entries. Each target has separate glossary lookups and cached results. Unmatched Japanese text goes directly to the selected provider in the requested language. If you enable a fallback API, check that it supports your target language.
 
+The development branch includes 1,340 English entries and templates covering all 818 short labels and 247 skill, Anima and equipment descriptions in the base Chinese glossary. These counts measure dictionary coverage. Recognition in the game depends on font size, wrapping, visual effects and the game version. After installing the models, you can run the synthetic menu test below.
+
 ## Local and online translation
 
 **Development branch** — Start a local server and load a chat model, then choose a preset in the AI translation panel.
@@ -68,6 +70,7 @@ Use Python 3.12 on Windows 10 or 11 x64. Run these commands in PowerShell from t
 py -3.12 -m venv .venv312
 .\.venv312\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv312\Scripts\python.exe -m unittest discover -s tests
+.\.venv312\Scripts\python.exe -m tests.benchmark_english_overlay --model ja_ui
 .\run_foxo.bat
 ```
 

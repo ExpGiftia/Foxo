@@ -16,7 +16,14 @@ def key_path():
     return (Path(root) if root else Path.home() / '.local' / 'share') / 'Foxo' / 'keys' / 'azur_promilia.key'
 
 
-def read_glossary(path):
+ENGLISH_CONTEXT = b'Foxo/glossary/v1/azur_promilia/ja/en'
+
+
+def english_path():
+    return key_path().parent.parent / 'glossaries' / 'ja_en.fgx'
+
+
+def read_glossary(path, *, context=CONTEXT):
     """Only authenticated entries are eligible for local matching."""
     try:
         key = key_path()
@@ -25,7 +32,7 @@ def read_glossary(path):
         if key.stat().st_size != 32 or not 28 < path.stat().st_size <= 32 * 1024 * 1024:
             raise ValueError('Invalid resource size')
         data = path.read_bytes()
-        content = AESGCM(key.read_bytes()).decrypt(data[:12], data[12:], CONTEXT)
+        content = AESGCM(key.read_bytes()).decrypt(data[:12], data[12:], context)
         pairs = json.loads(content)
         if not isinstance(pairs, dict) or not all(
             source.strip() and isinstance(target, str) and target.strip()

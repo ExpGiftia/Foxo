@@ -27,11 +27,11 @@ class EnglishOutput(unittest.TestCase):
         with patch.dict(config, dest_lang='en'):
             for source, target in ENGLISH_TERMS.items():
                 with self.subTest(key=source):
-                    text = source.format(17, 25)
+                    text = source.format(*range(17, 29))
                     self.assertTrue(target.isascii())
                     self.assertTrue(_should_translate(text, 'ja', 'en'))
-                    self.assertEqual(pack_manager.literal_translation(text), target.format(17, 25))
-                    self.assertEqual(lookup_glossary_exact(text), target.format(17, 25))
+                    self.assertEqual(pack_manager.literal_translation(text), target.format(*range(17, 29)))
+                    self.assertEqual(lookup_glossary_exact(text), target.format(*range(17, 29)))
 
     def test_language_isolation(self):
         with patch.dict(config, active_game_pack='azur_promilia', dest_lang='en'), \

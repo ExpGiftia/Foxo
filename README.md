@@ -32,6 +32,8 @@ Foxo 在 Windows 上识别日文游戏画面，把译文显示在原文附近。
 
 中文模式支持个人词条和游戏词库。英文模式内置独立的[日英词库](foxo/english_ui.py)，包含菜单、技能名和数值模板，专名采用社区译法。两种语言分别匹配词库和缓存。未命中时按当前目标语言直接翻译日文，不需要先请求一次中文译文。启用备用 API 时也要确认该服务支持所选目标语言。
 
+开发版内置 1,340 条英文词条和模板，可覆盖仓库中文基础包的 818 个短词和 247 条描述，包括技能、灵子和装备。该统计按词库原文计算。游戏画面的识别结果会受字号、换行、特效和版本差异影响。可在安装模型后运行下方的合成菜单测试。
+
 ## 本地部署与在线翻译
 
 **开发版** 可在「AI 智能翻译」的预设中选择以下服务。先在本机安装服务、加载可对话的模型并启动本地接口，再点选预设。
@@ -68,6 +70,7 @@ Foxo 通过屏幕捕获和独立窗口显示译文，不修改游戏资源、不
 py -3.12 -m venv .venv312
 .\.venv312\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv312\Scripts\python.exe -m unittest discover -s tests
+.\.venv312\Scripts\python.exe -m tests.benchmark_english_overlay --model ja_ui
 .\run_foxo.bat
 ```
 

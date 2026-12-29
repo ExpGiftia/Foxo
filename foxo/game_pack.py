@@ -22,9 +22,10 @@ from itertools import chain
 from pathlib import Path
 
 from foxo.config import BUNDLE_DIR, DATA_DIR
-from foxo.sealed_glossary import read_glossary
+from foxo.sealed_glossary import ENGLISH_CONTEXT, english_path, read_glossary
 from foxo.japanese_ui import UI_LABELS
 from foxo.english_ui import ENGLISH_TERMS
+from foxo.english_descriptions import ENGLISH_DESCRIPTIONS
 
 PACKS_DIR = os.path.join(DATA_DIR, 'packs')
 REFERENCES_DIR = os.path.join(DATA_DIR, 'references')
@@ -92,7 +93,9 @@ _UI_WIDTH = str.maketrans('０１２３４５６７８９％：＋－／．，',
 def _ui_key(text):
     # Keep signs and digit boundaries intact. Never merge separate screen rows.
     key = _UI_SPACE.sub('', text.translate(_UI_WIDTH))
-    return _UI_LONG_VOWEL.sub('ー', key)
+    key = _UI_LONG_VOWEL.sub('ー', key)
+    # The small ャ in this menu label is often read at full size.
+    return key.replace('キヤラクター', 'キャラクター')
 
 
 def _strip_kana_diacritics(text):
@@ -282,14 +285,24 @@ class GamePack:
                         self._fuzzy_ngram_index.setdefault(bg, []).append(cand_idx)
 
     def _literal(self, key):
-        return (self.local_terms.get(key) or self._terms_exact.get(key)
-                or self._entry_exact.get(key)
-                or _fill_local_numbers(key, self.local_numeric_templates)
+        hit = self.local_terms.get(key) or self._terms_exact.get(key) or self._entry_exact.get(key)
+        if hit:
+            return hit
+        if self.pack_id == 'ja_en':
+            return (_fill_local_numbers(key, self._numeric_terms)
+                    or _fill_local_numbers(key, self.local_numeric_templates))
+        return (_fill_local_numbers(key, self.local_numeric_templates)
                 or _fill_local_numbers(key, self._numeric_terms))
 
     def literal_translation(self, text):
         key = text.strip()
         hit = self._literal(key)
+        if self.pack_id == 'ja_en' and hit is None and '\n' in key and len(key) <= 512:
+            # Join only full descriptions, never unrelated menu rows or split numbers.
+            if not re.search(r'\d\s*\n\s*\d', key):
+                joined = _ui_key(''.join(part.strip() for part in key.splitlines()))
+                if len(joined) >= 16 and '。' in joined:
+                    hit = self._literal(joined)
         if (hit is not None or self.pack_id not in ('azur_promilia', 'ja_en')
                 or self.meta.get('src_lang', 'ja') != 'ja' or len(key) > 220
                 or '\n' in key or '\r' in key):
@@ -561,15 +574,37 @@ class GamePackManager:
             self.references_dir = os.path.join(os.path.dirname(self.packs_dir), 'references')
         else:
             self.references_dir = REFERENCES_DIR
-        self._english = GamePack('ja_en', {
-            'meta': {'src_lang': 'ja', 'dest_lang': 'en', 'name': 'Japanese → English'},
-            'terms': ENGLISH_TERMS,
-        })
+        self._use_personal_english = packs_dir is None
+        self._english = None
         self._packs = {}
         self._references_cache = {}
         self.reload()
 
+    def _load_english(self):
+        pack = GamePack('ja_en', {
+            'meta': {'src_lang': 'ja', 'dest_lang': 'en', 'name': 'Japanese → English'},
+            'terms': {**ENGLISH_TERMS, **ENGLISH_DESCRIPTIONS},
+        })
+        # OCR may omit the space before a number or return full-width punctuation.
+        normalized = {_ui_key(k): v for k, v in pack.terms.items()}
+        pack._terms_exact.update(normalized)
+        pack._numeric_terms = _local_numeric_templates(pack._terms_exact)
+        if self._use_personal_english:
+            path = english_path()
+            terms = read_glossary(path, context=ENGLISH_CONTEXT)
+            if terms:
+                try:
+                    stat = path.stat()
+                except OSError:
+                    return pack
+                pack.raw_data['local_revision'] = (stat.st_mtime_ns, stat.st_size)
+                pack.local_terms = {k: v for k, v in terms.items()
+                                    if not pack._literal(k) and not pack._literal(_ui_key(k))}
+                pack.local_numeric_templates = _local_numeric_templates(pack.local_terms)
+        return pack
+
     def reload(self):
+        self._english = None
         self._packs.clear()
         self._references_cache.clear()
         if not os.path.isdir(self.packs_dir):
@@ -618,6 +653,8 @@ class GamePackManager:
     def get_active_pack(self, dest=None):
         from foxo.config import config
         if (dest or config.get('dest_lang')) == 'en':
+            if self._english is None:
+                self._english = self._load_english()
             return self._english
         pack_id = config.get('active_game_pack', 'azur_promilia')
         return self.get_pack(pack_id)
