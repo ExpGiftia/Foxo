@@ -4,25 +4,20 @@
 
 Foxo 在 Windows 上识别日文游戏画面，把译文显示在原文附近。这个由 [ExpGiftia](https://github.com/ExpGiftia/Foxo) 维护的 Fork 主要针对《蓝色星原：旅谣》日服的菜单、背包、编队和技能说明，默认输出简体中文。
 
-| 选择版本 | 可以使用的功能 |
-| --- | --- |
-| [正式版 v0.7.3](https://github.com/ExpGiftia/Foxo/releases/tag/v0.7.3) | 日译中、两款本地 OCR、菜单缓存、F8 复核 |
-| 当前开发分支 | 增加日译英、内置英文词库、LM Studio 和 Ollama 模型检测，改进本地推理和词库保存 |
-
-开发分支参考了[上游 Foxo v0.8.0](https://github.com/miaoyu2233/Foxo/releases/tag/v0.8.0)。此 Fork 的屏幕识别源语言仍为日语。下文标为「开发版」的功能需要从源码运行。
+**[正式版 v0.8.1](https://github.com/ExpGiftia/Foxo/releases/tag/v0.8.1)** 支持日译中、日译英、两款本地 OCR 和 F8 在线复核。部分功能参考[上游 Foxo v0.8.0](https://github.com/miaoyu2233/Foxo/releases/tag/v0.8.0)。
 
 ## 快速上手
 
-1. 首次使用请下载 [v0.7.3 完整便携包](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.3/Foxo-OCR-JP-win-x64-v0.7.3.zip)，解压到有写入权限的新目录，运行 `Foxo.exe`。保留同目录下的 `data` 和 `models`。
+1. 首次使用请下载 [v0.8.1 完整便携包](https://github.com/ExpGiftia/Foxo/releases/download/v0.8.1/Foxo-OCR-JP-win-x64-v0.8.1.zip)，解压到有写入权限的新目录，运行 `Foxo.exe`。保留同目录下的 `data` 和 `models`。
 2. 建议游戏使用无边框窗口。在 Foxo 选择「应用窗口翻译」，点选游戏窗口。如果只想翻译一块区域，选择「选取翻译」并框住菜单。
 3. 在「设置 → 翻译源」选择 MyMemory 或 AI 翻译。MyMemory 无需 Key，未命中的文字会联网翻译。
 4. 按 **F6** 开始，切换背包和设置页查看译文。切换窗口或遮挡后发现旧译文，按 **F8** 刷新。
 
-已有便携版可先退出程序，再替换 [Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.3/Foxo.exe)。如缺少模型或词库，请下载完整包。[核对文件 SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.3/SHA256SUMS.txt)
+已有便携版可先退出程序，再替换 [Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.8.1/Foxo.exe)。如缺少模型或词库，请下载完整包。[核对文件 SHA-256](https://github.com/ExpGiftia/Foxo/releases/download/v0.8.1/SHA256SUMS.txt)
 
 ## 中文与英文词库
 
-**开发版** 在停止翻译后打开「设置 → 翻译源」，从顶部下拉框选择「日语 → 简体中文」或「日语 → 英语」，再按 F6。这里改变的是覆盖层译文，不会改变游戏语音、软件界面语言或 F10 的翻译方向。
+在停止翻译后打开「设置 → 翻译源」，从顶部下拉框选择「日语 → 简体中文」或「日语 → 英语」，再按 F6。这里改变的是覆盖层译文，不会改变游戏语音、软件界面语言或 F10 的翻译方向。
 
 | 日文 | 简体中文 | English |
 | --- | --- | --- |
@@ -32,11 +27,11 @@ Foxo 在 Windows 上识别日文游戏画面，把译文显示在原文附近。
 
 中文模式支持个人词条和游戏词库。英文模式内置独立的[日英词库](foxo/english_ui.py)，包含菜单、技能名和数值模板，专名采用社区译法。两种语言分别匹配词库和缓存。未命中时按当前目标语言直接翻译日文，不需要先请求一次中文译文。启用备用 API 时也要确认该服务支持所选目标语言。
 
-开发版内置 1,340 条英文词条和模板，可覆盖仓库中文基础包的 818 个短词和 247 条描述，包括技能、灵子和装备。该统计按词库原文计算。游戏画面的识别结果会受字号、换行、特效和版本差异影响。可在安装模型后运行下方的合成菜单测试。
+内置 1,340 条英文词条和模板，可覆盖仓库中文基础包的 818 个短词和 247 条描述，包括技能、灵子和装备。该统计按词库原文计算。游戏画面的识别结果会受字号、换行、特效和版本差异影响。可在安装模型后运行下方的合成菜单测试。
 
 ## 本地部署与在线翻译
 
-**开发版** 可在「AI 智能翻译」的预设中选择以下服务。先在本机安装服务、加载可对话的模型并启动本地接口，再点选预设。
+可在「AI 智能翻译」的预设中选择以下服务。先在本机安装服务、加载可对话的模型并启动本地接口，再点选预设。
 
 | 预设 | 默认接口 |
 | --- | --- |

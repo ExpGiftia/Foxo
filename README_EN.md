@@ -4,25 +4,20 @@
 
 Foxo reads Japanese text on screen and displays translations over the game window. [ExpGiftia’s fork](https://github.com/ExpGiftia/Foxo) focuses on menus, inventory, party setup and skill descriptions in the Japanese client of Azur Promilia. Simplified Chinese is the default output.
 
-| Version | Features |
-| --- | --- |
-| [Stable v0.7.3](https://github.com/ExpGiftia/Foxo/releases/tag/v0.7.3) | Japanese to Simplified Chinese, two local OCR models, menu caching and optional online OCR |
-| This development branch | Adds English output, an English glossary, LM Studio and Ollama model discovery, local inference improvements and safer glossary saves |
-
-This branch incorporates selected changes from [upstream Foxo v0.8.0](https://github.com/miaoyu2233/Foxo/releases/tag/v0.8.0). Screen OCR in this fork still uses Japanese as its source. **For English output, run this branch from source** using the instructions below.
+**[Stable v0.8.1](https://github.com/ExpGiftia/Foxo/releases/tag/v0.8.1)** translates Japanese into English or Simplified Chinese. Includes two local OCR models, optional online OCR and selected improvements from [upstream Foxo v0.8.0](https://github.com/miaoyu2233/Foxo/releases/tag/v0.8.0).
 
 ## Quick start
 
-1. Download the [v0.7.3 portable ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.3/Foxo-OCR-JP-win-x64-v0.7.3.zip). Extract it to a new writable directory and launch `Foxo.exe`. Keep the `data` and `models` directories beside it.
+1. Download the [v0.8.1 portable ZIP](https://github.com/ExpGiftia/Foxo/releases/download/v0.8.1/Foxo-OCR-JP-win-x64-v0.8.1.zip). Extract it to a new writable directory and launch `Foxo.exe`. Keep the `data` and `models` directories beside it.
 2. Set the game to borderless windowed mode. Select application window translation in Foxo and pick the game window. To capture just a menu, select region translation and draw a rectangle around it.
 3. In Settings, open the translation provider tab. Choose MyMemory for online translation without a key or configure an AI provider.
 4. Press **F6** to start. Open the inventory and settings menus. Press **F8** to refresh if a translation remains on screen after the window changes.
 
-To update a complete portable installation, quit Foxo and replace [Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.3/Foxo.exe). Use the full ZIP if models or dictionaries are missing. [SHA-256 checksums](https://github.com/ExpGiftia/Foxo/releases/download/v0.7.3/SHA256SUMS.txt)
+To update a complete portable installation, quit Foxo and replace [Foxo.exe](https://github.com/ExpGiftia/Foxo/releases/download/v0.8.1/Foxo.exe). Use the full ZIP if models or dictionaries are missing. [SHA-256 checksums](https://github.com/ExpGiftia/Foxo/releases/download/v0.8.1/SHA256SUMS.txt)
 
 ## English and Chinese glossaries
 
-**Development branch** — Stop translation, open the translation provider tab in Settings and choose **Japanese → English** or **Japanese → Simplified Chinese** at the top. Press F6 to resume. This changes the overlay language only. Game audio, the Foxo interface language and clipboard translation remain independent.
+Stop translation, open the translation provider tab in Settings and choose **Japanese → English** or **Japanese → Simplified Chinese** at the top. Press F6 to resume. This changes the overlay language only. Game audio, the Foxo interface language and clipboard translation remain independent.
 
 | Japanese | English | Simplified Chinese |
 | --- | --- | --- |
@@ -32,11 +27,11 @@ To update a complete portable installation, quit Foxo and replace [Foxo.exe](htt
 
 The built-in [English glossary](foxo/english_ui.py) covers menus, skills and labels with changing numbers. Names are community translations. Chinese output uses its own game pack and user entries. Each target has separate glossary lookups and cached results. Unmatched Japanese text goes directly to the selected provider in the requested language. If you enable a fallback API, check that it supports your target language.
 
-The development branch includes 1,340 English entries and templates covering all 818 short labels and 247 skill, Anima and equipment descriptions in the base Chinese glossary. These counts measure dictionary coverage. Recognition in the game depends on font size, wrapping, visual effects and the game version. After installing the models, you can run the synthetic menu test below.
+Foxo includes 1,340 English entries and templates covering all 818 short labels and 247 skill, Anima and equipment descriptions in the base Chinese glossary. These counts measure dictionary coverage. Recognition in the game depends on font size, wrapping, visual effects and the game version. After installing the models, you can run the synthetic menu test below.
 
 ## Local and online translation
 
-**Development branch** — Start a local server and load a chat model, then choose a preset in the AI translation panel.
+Start a local server and load a chat model, then choose a preset in the AI translation panel.
 
 | Preset | Default endpoint |
 | --- | --- |
